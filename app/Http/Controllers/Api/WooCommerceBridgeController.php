@@ -79,20 +79,30 @@ HTML;
         return response($html, 200)->header('Content-Type', 'text/html; charset=utf-8');
     }
 
+    protected function cleanBaseUrl(): string
+    {
+        $url = rtrim(url('/'), '/');
+        if (str_ends_with($url, '/public')) {
+            $url = substr($url, 0, -7);
+        }
+        return $url;
+    }
+
     /**
      * Step 2 of Taager WooCommerce Store Connect:
-     * Generates ck_ / cs_ keys, POSTs them to Taager's callback_url, and redirects back to return_url.
+     * Generates exact WooCommerce hex ck_ / cs_ keys, POSTs them to Taager's callback_url, and redirects back.
      */
     public function approveAuth(Request $request): RedirectResponse
     {
         $appName = (string) $request->input('app_name', 'Taager');
         $scope = (string) $request->input('scope', 'read_write');
         $userId = (string) $request->input('user_id', '');
-        $returnUrl = (string) $request->input('return_url', url('/admin'));
+        $returnUrl = (string) $request->input('return_url', $this->cleanBaseUrl() . '/admin');
         $callbackUrl = (string) $request->input('callback_url', '');
 
-        $consumerKey = 'ck_' . Str::lower(Str::random(40));
-        $consumerSecret = 'cs_' . Str::lower(Str::random(40));
+        // Exact WooCommerce wc_rand_hash() format: 40 lowercase hex characters
+        $consumerKey = 'ck_' . bin2hex(random_bytes(20));
+        $consumerSecret = 'cs_' . bin2hex(random_bytes(20));
 
         $key = WcApiKey::create([
             'app_name' => $appName,
@@ -106,31 +116,66 @@ HTML;
 
         $callbackOk = true;
         if ($callbackUrl !== '') {
-            try {
-                $res = Http::timeout(20)->post($callbackUrl, [
-                    'key_id' => $key->id,
+            $baseUrl = $this->cleanBaseUrl();
+            $headers = [
+                'Content-Type' => 'application/json;charset=UTF-8',
+                'Accept' => 'application/json',
+                'User-Agent' => 'WooCommerce/9.0.0',
+                'Referer' => $baseUrl . '/',
+            ];
+
+            $payloads = [
+                [
+                    'key_id' => (int) $key->id,
                     'user_id' => $userId,
                     'consumer_key' => $consumerKey,
                     'consumer_secret' => $consumerSecret,
                     'key_permissions' => $scope,
-                ]);
-                $callbackOk = $res->successful();
+                ],
+                [
+                    'key_id' => (int) $key->id,
+                    'user_id' => is_numeric($userId) ? (int) $userId : $userId,
+                    'consumer_key' => $consumerKey,
+                    'consumer_secret' => $consumerSecret,
+                    'key_permissions' => $scope,
+                ],
+            ];
 
-                TaagerSyncLog::create([
-                    'action' => 'wc_auth_callback',
-                    'status' => $callbackOk ? 'success' : 'error',
-                    'summary' => "تمت الموافقة على ربط {$appName} وإرسال مفاتيح WooCommerce -> HTTP {$res->status()}",
-                    'request_payload' => ['callback_url' => $callbackUrl, 'user_id' => $userId],
-                    'response_payload' => ['status' => $res->status(), 'body' => Str::limit($res->body(), 240)],
-                ]);
-            } catch (Throwable $e) {
-                $callbackOk = false;
-                TaagerSyncLog::create([
-                    'action' => 'wc_auth_callback',
-                    'status' => 'error',
-                    'summary' => "خطأ أثناء إرسال مفاتيح الربط إلى {$callbackUrl}",
-                    'error_message' => $e->getMessage(),
-                ]);
+            $callbackOk = false;
+            foreach ($payloads as $attempt => $payload) {
+                try {
+                    $res = Http::withHeaders($headers)->timeout(25)->post($callbackUrl, $payload);
+                    $callbackOk = $res->successful();
+
+                    TaagerSyncLog::create([
+                        'action' => 'wc_auth_callback',
+                        'status' => $callbackOk ? 'success' : 'error',
+                        'summary' => "محاولة #" . ($attempt + 1) . " ربط {$appName} -> HTTP {$res->status()}",
+                        'request_payload' => [
+                            'callback_url' => $callbackUrl,
+                            'user_id' => $payload['user_id'],
+                            'key_id' => $payload['key_id'],
+                            'key_permissions' => $scope,
+                            'referer' => $baseUrl . '/',
+                        ],
+                        'response_payload' => [
+                            'status' => $res->status(),
+                            'body' => Str::limit($res->body(), 400),
+                            'headers' => $res->headers(),
+                        ],
+                    ]);
+
+                    if ($callbackOk) {
+                        break;
+                    }
+                } catch (Throwable $e) {
+                    TaagerSyncLog::create([
+                        'action' => 'wc_auth_callback',
+                        'status' => 'error',
+                        'summary' => "خطأ أثناء إرسال مفاتيح الربط إلى {$callbackUrl}",
+                        'error_message' => $e->getMessage(),
+                    ]);
+                }
             }
         }
 
@@ -176,11 +221,12 @@ HTML;
      */
     public function discovery(): JsonResponse
     {
+        $base = $this->cleanBaseUrl();
         return response()->json([
             'name' => 'Panda Shop Egypt',
             'description' => 'Panda Shop — Laravel Native WooCommerce Bridge for Taager Egypt',
-            'url' => url('/'),
-            'home' => url('/'),
+            'url' => $base,
+            'home' => $base,
             'namespaces' => ['wc/v3', 'wc/v2', 'wp/v2'],
             'authentication' => [],
             'routes' => [
@@ -188,6 +234,8 @@ HTML;
                 '/wc/v3/products' => ['namespace' => 'wc/v3'],
                 '/wc/v3/orders' => ['namespace' => 'wc/v3'],
                 '/wc/v3/webhooks' => ['namespace' => 'wc/v3'],
+                '/wc/v3/settings/general' => ['namespace' => 'wc/v3'],
+                '/wc/v3/shipping/zones' => ['namespace' => 'wc/v3'],
             ],
         ]);
     }
@@ -196,10 +244,11 @@ HTML;
     {
         if (!$this->authenticateWc($request)) return $this->unauthorized();
 
+        $base = $this->cleanBaseUrl();
         return response()->json([
             'environment' => [
-                'home_url' => url('/'),
-                'site_url' => url('/'),
+                'home_url' => $base,
+                'site_url' => $base,
                 'version' => '9.0.0',
                 'wp_version' => '6.6.0',
                 'php_version' => PHP_VERSION,
@@ -209,6 +258,18 @@ HTML;
                 'currency_symbol' => 'ج.م',
                 'default_country' => 'EG',
             ],
+        ]);
+    }
+
+    public function generalSettings(Request $request): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+
+        return response()->json([
+            ['id' => 'woocommerce_currency', 'value' => 'EGP'],
+            ['id' => 'woocommerce_default_country', 'value' => 'EG'],
+            ['id' => 'woocommerce_allowed_countries', 'value' => 'specific'],
+            ['id' => 'woocommerce_specific_allowed_countries', 'value' => ['EG']],
         ]);
     }
 

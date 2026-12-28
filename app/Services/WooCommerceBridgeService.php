@@ -40,7 +40,7 @@ class WooCommerceBridgeService
             'id' => $product->id,
             'name' => $product->title,
             'slug' => $product->slug,
-            'permalink' => url('/p/' . $product->slug),
+            'permalink' => preg_replace('#/public(?=/|$)#', '', url('/p/' . $product->slug)),
             'type' => (!empty($product->variants) && count($product->variants) > 1) ? 'variable' : 'simple',
             'status' => $product->is_active ? 'publish' : 'draft',
             'description' => $product->description ?? '',
@@ -308,7 +308,7 @@ class WooCommerceBridgeService
                 $signature = base64_encode(hash_hmac('sha256', $json, (string) $wh->secret, true));
                 $res = Http::withHeaders([
                     'Content-Type' => 'application/json',
-                    'X-WC-Webhook-Source' => rtrim(url('/'), '/') . '/',
+                    'X-WC-Webhook-Source' => rtrim(preg_replace('#/public(?=/|$)#', '', url('/')), '/') . '/',
                     'X-WC-Webhook-Topic' => $topic,
                     'X-WC-Webhook-Resource' => explode('.', $topic)[0] ?? 'order',
                     'X-WC-Webhook-Event' => explode('.', $topic)[1] ?? 'created',

@@ -11,6 +11,7 @@ Route::prefix('wp-json')->group(function () {
     Route::get('/', [WooCommerceBridgeController::class, 'discovery']);
     Route::get('/wc/v3', [WooCommerceBridgeController::class, 'discovery']);
     Route::get('/wc/v3/system_status', [WooCommerceBridgeController::class, 'systemStatus']);
+    Route::get('/wc/v3/settings/general', [WooCommerceBridgeController::class, 'generalSettings']);
 
     Route::get('/wc/v3/products', [WooCommerceBridgeController::class, 'listProducts']);
     Route::post('/wc/v3/products', [WooCommerceBridgeController::class, 'createProduct']);
