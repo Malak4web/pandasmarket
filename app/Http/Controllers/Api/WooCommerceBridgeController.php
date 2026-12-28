@@ -395,16 +395,25 @@ HTML;
         ], 201);
     }
 
+    protected function formatCategory(Category $cat): array
+    {
+        return [
+            'id' => (int) $cat->id,
+            'name' => $cat->name,
+            'slug' => $cat->slug,
+            'parent' => 0,
+            'description' => $cat->description ?? '',
+            'display' => 'default',
+            'image' => null,
+            'menu_order' => (int) $cat->sort_order,
+            'count' => $cat->products()->count(),
+        ];
+    }
+
     public function listCategories(Request $request): JsonResponse
     {
         if (!$this->authenticateWc($request)) return $this->unauthorized();
-        $cats = Category::orderBy('sort_order')->get()->map(fn ($c) => [
-            'id' => $c->id,
-            'name' => $c->name,
-            'slug' => $c->slug,
-            'parent' => 0,
-            'count' => $c->products()->count(),
-        ]);
+        $cats = Category::orderBy('sort_order')->get()->map(fn ($c) => $this->formatCategory($c))->values();
         return response()->json($cats);
     }
 
@@ -414,9 +423,62 @@ HTML;
         $name = trim((string) $request->input('name', 'تصنيف جديد'));
         $cat = Category::firstOrCreate(
             ['name' => $name],
-            ['slug' => Str::slug($name) ?: ('cat-' . Str::random(6)), 'icon' => '🛍️', 'is_active' => true]
+            ['slug' => $this->uniqueCatSlug($name), 'icon' => '🛍️', 'is_active' => true]
         );
-        return response()->json(['id' => $cat->id, 'name' => $cat->name, 'slug' => $cat->slug], 201);
+        return response()->json($this->formatCategory($cat), 201);
+    }
+
+    public function batchCategories(Request $request): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+
+        $created = [];
+        foreach ((array) $request->input('create', []) as $row) {
+            $name = trim((string) ($row['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+            $cat = Category::firstOrCreate(
+                ['name' => $name],
+                [
+                    'slug' => $this->uniqueCatSlug($name),
+                    'icon' => '🛍️',
+                    'is_active' => true,
+                ]
+            );
+            $created[] = $this->formatCategory($cat);
+        }
+
+        $updated = [];
+        foreach ((array) $request->input('update', []) as $row) {
+            $cat = !empty($row['id']) ? Category::find($row['id']) : null;
+            if ($cat) {
+                if (!empty($row['name'])) {
+                    $cat->update(['name' => trim((string) $row['name'])]);
+                }
+                $updated[] = $this->formatCategory($cat);
+            }
+        }
+
+        return response()->json([
+            'create' => $created,
+            'update' => $updated,
+            'delete' => [],
+        ], 200);
+    }
+
+    protected function uniqueCatSlug(string $name): string
+    {
+        $base = Str::slug($name);
+        if ($base === '') {
+            $base = 'cat-' . substr(md5($name), 0, 8);
+        }
+        $slug = $base;
+        $i = 1;
+        while (Category::where('slug', $slug)->exists()) {
+            $slug = $base . '-' . $i++;
+        }
+        return $slug;
     }
 
     public function listOrders(Request $request, WooCommerceBridgeService $bridge): JsonResponse
@@ -562,7 +624,64 @@ HTML;
             ['name' => $name],
             ['shipping_fee' => 95, 'delivery_days' => '2-4 أيام عمل', 'is_active' => true]
         );
-        return response()->json(['id' => $gov->id, 'name' => $gov->name, 'order' => $gov->id], 201);
+        return response()->json(['id' => (int) $gov->id, 'name' => $gov->name, 'order' => (int) $gov->id], 201);
+    }
+
+    public function updateShippingZoneLocations(Request $request, int $zoneId): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $locations = $request->all();
+        return response()->json(array_is_list($locations) ? $locations : [], 200);
+    }
+
+    public function listShippingZoneMethods(Request $request, int $zoneId): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $gov = Governorate::find($zoneId);
+        $fee = (string) ($gov?->shipping_fee ?? 95);
+
+        return response()->json([[
+            'id' => $zoneId,
+            'instance_id' => $zoneId,
+            'title' => 'سعر الشحن',
+            'order' => 1,
+            'enabled' => true,
+            'method_id' => 'flat_rate',
+            'method_title' => 'Flat rate',
+            'settings' => [
+                'title' => ['id' => 'title', 'value' => 'سعر الشحن'],
+                'cost' => ['id' => 'cost', 'value' => $fee],
+            ],
+        ]]);
+    }
+
+    public function createShippingZoneMethod(Request $request, int $zoneId): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $gov = Governorate::find($zoneId);
+        $cost = $request->input('settings.cost');
+        if ($gov && is_numeric($cost)) {
+            $gov->update(['shipping_fee' => (float) $cost]);
+        }
+
+        return response()->json([
+            'id' => $zoneId,
+            'instance_id' => $zoneId,
+            'title' => (string) $request->input('settings.title', 'سعر الشحن'),
+            'order' => 1,
+            'enabled' => (bool) $request->input('enabled', true),
+            'method_id' => (string) $request->input('method_id', 'flat_rate'),
+            'method_title' => 'Flat rate',
+            'settings' => [
+                'title' => ['id' => 'title', 'value' => (string) $request->input('settings.title', 'سعر الشحن')],
+                'cost' => ['id' => 'cost', 'value' => (string) ($cost ?? ($gov?->shipping_fee ?? 95))],
+            ],
+        ], 201);
+    }
+
+    public function updateShippingZoneMethod(Request $request, int $zoneId, int $instanceId): JsonResponse
+    {
+        return $this->createShippingZoneMethod($request, $zoneId);
     }
 
     public function fallbackWc(Request $request, string $any = ''): JsonResponse
