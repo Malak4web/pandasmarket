@@ -34,7 +34,9 @@ class TaagerService
         return !empty($this->settings->bearer_token) || !empty($this->settings->api_key);
     }
 
-    protected function client(): PendingRequest
+    protected string $authMode = 'raw';
+
+    protected function client(?string $mode = null): PendingRequest
     {
         $headers = [
             'Accept' => 'application/json',
@@ -42,19 +44,34 @@ class TaagerService
             'Accept-Language' => 'ar',
         ];
 
-        // Prefer JWT Session Bearer Token (from taager.com/eg/profile -> Session Token)
-        if (!empty($this->settings->bearer_token)) {
-            $token = trim($this->settings->bearer_token);
-            $headers['Authorization'] = str_starts_with($token, 'Bearer ') ? $token : 'Bearer ' . $token;
-        } elseif (!empty($this->settings->api_key)) {
-            $key = trim($this->settings->api_key);
-            $headers['x-api-key'] = $key;
-            $headers['Authorization'] = str_starts_with($key, 'Bearer ') ? $key : 'Bearer ' . $key;
+        $token = trim((string) ($this->settings->bearer_token ?: $this->settings->api_key ?: ''));
+        $useMode = $mode ?? $this->detectStoredAuthMode($token);
+
+        if ($token !== '') {
+            $clean = str_starts_with($token, 'Bearer ') ? substr($token, 7) : $token;
+            match ($useMode) {
+                'bearer' => $headers['Authorization'] = 'Bearer ' . $clean,
+                'raw' => $headers['Authorization'] = $clean,
+                'x-api-key' => $headers['x-api-key'] = $clean,
+                'x-auth-token' => $headers['x-auth-token'] = $clean,
+                'cookie' => $headers['Cookie'] = 'token=' . $clean . '; taager_token=' . $clean,
+                default => $headers['Authorization'] = $clean,
+            };
         }
 
         return Http::baseUrl(rtrim($this->settings->api_base_url ?: 'https://merchant.api.taager.com', '/'))
             ->withHeaders($headers)
             ->timeout((int) config('taager.timeout', 30));
+    }
+
+    protected function detectStoredAuthMode(string $token): string
+    {
+        $status = (string) ($this->settings->last_sync_status ?? '');
+        if (preg_match('/mode:([a-z\-]+)/', $status, $m)) {
+            return $m[1];
+        }
+        // JWT tokens start with eyJ -> Bearer; 40-char Taager session tokens -> raw Authorization header
+        return str_starts_with($token, 'eyJ') ? 'bearer' : 'raw';
     }
 
     protected function log(string $action, string $status, string $summary, ?array $req = null, ?array $res = null, ?string $err = null): TaagerSyncLog
@@ -132,39 +149,48 @@ class TaagerService
         if (!$this->hasCredentials()) {
             return [
                 'ok' => false,
-                'message' => 'لم يتم إدخال Session Token (Bearer Token) بعد. انسخه من taager.com/eg/profile -> كود الجلسة.',
+                'message' => 'لم يتم إدخال Session Token (كود الجلسة) بعد. انسخه من taager.com/eg/profile.',
             ];
         }
 
-        try {
-            $res = $this->client()->get('/api/categories', [
-                'active' => 'true',
-                'topLevel' => 'true',
-            ]);
+        $modes = ['raw', 'bearer', 'x-api-key', 'x-auth-token', 'cookie'];
+        $lastStatus = 0;
+        $lastBody = '';
 
-            if ($res->successful()) {
-                $items = $this->extractList($res->json());
-                $this->settings->update([
-                    'last_sync_at' => now(),
-                    'last_sync_status' => 'connected',
+        foreach ($modes as $mode) {
+            try {
+                $res = $this->client($mode)->get('/api/categories', [
+                    'active' => 'true',
+                    'topLevel' => 'true',
                 ]);
-                $this->log('test_connection', 'success', 'الاتصال بتاجر مصر ناجح (' . count($items) . ' تصنيف رئيسي)', null, ['count' => count($items)]);
 
-                return [
-                    'ok' => true,
-                    'message' => 'متصل بنجاح مع Taager Egypt API! تم رصد ' . count($items) . ' تصنيف رئيسي نشط في مصر.',
-                    'categories_count' => count($items),
-                ];
+                if ($res->successful()) {
+                    $items = $this->extractList($res->json());
+                    $this->settings->update([
+                        'last_sync_at' => now(),
+                        'last_sync_status' => 'connected_mode:' . $mode,
+                    ]);
+                    $this->log('test_connection', 'success', "الاتصال بتاجر مصر ناجح ({$mode} — " . count($items) . ' تصنيف رئيسي)', null, ['mode' => $mode, 'count' => count($items)]);
+
+                    return [
+                        'ok' => true,
+                        'mode' => $mode,
+                        'message' => 'متصل بنجاح مع Taager Egypt API! (' . $mode . ') تم رصد ' . count($items) . ' تصنيف رئيسي نشط في مصر.',
+                        'categories_count' => count($items),
+                    ];
+                }
+
+                $lastStatus = $res->status();
+                $lastBody = Str::limit($res->body(), 180);
+            } catch (Throwable $e) {
+                $lastBody = $e->getMessage();
             }
-
-            $err = 'HTTP ' . $res->status() . ': ' . Str::limit($res->body(), 240);
-            $this->log('test_connection', 'error', 'فشل اختبار الاتصال بتاجر مصر', null, null, $err);
-
-            return ['ok' => false, 'message' => 'رفض الخادم الاتصال (' . $res->status() . '). تأكد من لصق كود الجلسة (Session Token) من taager.com/eg/profile.'];
-        } catch (Throwable $e) {
-            $this->log('test_connection', 'error', 'خطأ في الاتصال بتاجر مصر', null, null, $e->getMessage());
-            return ['ok' => false, 'message' => 'خطأ في الشبكة: ' . $e->getMessage()];
         }
+
+        $err = "HTTP {$lastStatus}: {$lastBody}";
+        $this->log('test_connection', 'error', 'فشل اختبار الاتصال بتاجر مصر بجميع أنماط التوثيق', ['modes_tried' => $modes], null, $err);
+
+        return ['ok' => false, 'message' => "رفض الخادم الاتصال ({$lastStatus}). تأكد من صلاحية التوكن."];
     }
 
     /**
