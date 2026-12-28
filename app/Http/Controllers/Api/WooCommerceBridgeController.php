@@ -188,8 +188,8 @@ HTML;
         $ck = $request->getUser() ?: $request->query('consumer_key');
         $cs = $request->getPassword() ?: $request->query('consumer_secret');
 
-        // Fallback: manually decode Authorization: Basic header (for Apache/Hostinger)
-        if ((!$ck || !$cs)) {
+        // Fallback 1: manually decode Authorization: Basic header (for Apache/Hostinger)
+        if (!$ck || !$cs) {
             $authHeader = $request->header('Authorization')
                 ?: $request->server('HTTP_AUTHORIZATION')
                 ?: $request->server('REDIRECT_HTTP_AUTHORIZATION');
@@ -201,11 +201,37 @@ HTML;
             }
         }
 
-        if (!$ck || !$cs) {
-            return null;
+        // Fallback 2: WooCommerce OAuth 1.0a (oauth_consumer_key in query or Authorization: OAuth header)
+        $oauthCk = $request->query('oauth_consumer_key');
+        if (!$oauthCk) {
+            $authHeader = $request->header('Authorization') ?: '';
+            if (preg_match('/oauth_consumer_key="([^"]+)"/', $authHeader, $m)) {
+                $oauthCk = $m[1];
+            }
         }
 
-        $key = WcApiKey::where('consumer_key', $ck)->where('consumer_secret', $cs)->first();
+        $key = null;
+        if ($ck && $cs) {
+            $key = WcApiKey::where('consumer_key', $ck)->where('consumer_secret', $cs)->first();
+        } elseif ($oauthCk) {
+            $key = WcApiKey::where('consumer_key', $oauthCk)->first();
+        }
+
+        TaagerSyncLog::create([
+            'action' => 'wc_incoming_request',
+            'status' => $key ? 'success' : 'error',
+            'summary' => ($key ? 'AUTH_OK ' : 'AUTH_FAIL ') . $request->method() . ' ' . $request->path(),
+            'request_payload' => [
+                'method' => $request->method(),
+                'url' => $request->fullUrl(),
+                'has_auth_header' => !empty($request->header('Authorization')),
+                'auth_prefix' => substr((string) $request->header('Authorization'), 0, 12),
+                'query_keys' => array_keys($request->query()),
+                'user_agent' => $request->userAgent(),
+                'body' => $request->all(),
+            ],
+        ]);
+
         if ($key) {
             $key->update(['last_used_at' => now()]);
         }
@@ -491,18 +517,28 @@ HTML;
 
     public function fallbackWc(Request $request, string $any = ''): JsonResponse
     {
-        if (!$this->authenticateWc($request)) return $this->unauthorized();
-
-        TaagerSyncLog::create([
-            'action' => 'wc_bridge_request',
-            'status' => 'success',
-            'summary' => "WC {$request->method()} /wp-json/wc/v3/{$any}",
-            'request_payload' => ['method' => $request->method(), 'path' => $any, 'body' => $request->all()],
-        ]);
+        $key = $this->authenticateWc($request);
+        if (!$key) return $this->unauthorized();
 
         if ($request->isMethod('get')) {
             return response()->json([]);
         }
         return response()->json(['id' => 1, 'status' => 'ok', ...$request->all()], 200);
+    }
+
+    public function logUnmatchedWpJson(Request $request, string $any = ''): JsonResponse
+    {
+        TaagerSyncLog::create([
+            'action' => 'wp_json_unmatched',
+            'status' => 'error',
+            'summary' => "UNMATCHED {$request->method()} /wp-json/{$any}",
+            'request_payload' => [
+                'method' => $request->method(),
+                'url' => $request->fullUrl(),
+                'user_agent' => $request->userAgent(),
+                'body' => $request->all(),
+            ],
+        ]);
+        return response()->json(['ok' => true, 'path' => $any], 200);
     }
 }
