@@ -40,8 +40,8 @@ class AdminTaagerController extends Controller
                 'total_profit' => round($totalProfit, 2),
                 'synced_orders' => $syncedOrders,
                 'upsell_rate' => $totalOrders > 0 ? round(($upsellCount / $totalOrders) * 100, 1) : 0,
-                'products_count' => Product::count(),
-                'categories_count' => Category::count(),
+                'products_count' => Product::where('is_active', true)->count(),
+                'categories_count' => Category::where('is_active', true)->count(),
             ],
             'settings' => [
                 'api_base_url' => $settings->api_base_url,
@@ -79,8 +79,8 @@ class AdminTaagerController extends Controller
                 'webhooks' => WcWebhook::orderByDesc('id')->get(['id', 'name', 'status', 'topic', 'delivery_url', 'created_at']),
             ],
             'orders' => Order::with('items')->orderByDesc('id')->limit(30)->get(),
-            'products' => Product::with('category:id,name,icon')->orderByDesc('id')->limit(100)->get(),
-            'categories' => Category::orderBy('sort_order')->limit(50)->get(),
+            'products' => Product::with('category:id,name,icon')->where('is_active', true)->orderByDesc('id')->limit(100)->get(),
+            'categories' => Category::where('is_active', true)->orderBy('sort_order')->limit(200)->get(),
             'sync_logs' => TaagerSyncLog::orderByDesc('id')->limit(25)->get(),
         ]);
     }
@@ -162,35 +162,8 @@ class AdminTaagerController extends Controller
 
     public function syncAllProducts(Request $request, TaagerService $taager): JsonResponse
     {
-        $maxPages = min(30, max(1, (int) $request->input('max_pages', 15)));
-        $totalSynced = 0;
-
-        $taager->syncCategories();
-        $taager->syncProvinces();
-
-        for ($page = 1; $page <= $maxPages; $page++) {
-            $res = $taager->syncProducts(null, $page, 50);
-            if (!($res['ok'] ?? false)) {
-                return response()->json([
-                    'ok' => $totalSynced > 0,
-                    'synced' => $totalSynced,
-                    'message' => $totalSynced > 0
-                        ? "تمت مزامنة {$totalSynced} منتج ثم توقف عند صفحة {$page}: " . ($res['message'] ?? '')
-                        : ($res['message'] ?? 'فشل السحب'),
-                ], $totalSynced > 0 ? 200 : 422);
-            }
-            $count = (int) ($res['synced'] ?? 0);
-            $totalSynced += $count;
-            if ($count < 50) {
-                break;
-            }
-        }
-
-        return response()->json([
-            'ok' => true,
-            'synced' => $totalSynced,
-            'message' => "تمت المزامنة الكاملة بنجاح! إجمالي المنتجات المسحوبة/المحدثة: {$totalSynced} منتج.",
-        ]);
+        $res = $taager->syncFullEgyptCatalog(true);
+        return response()->json($res, ($res['ok'] ?? false) ? 200 : 422);
     }
 
     public function cronDailySync(Request $request, TaagerService $taager): JsonResponse
@@ -206,33 +179,21 @@ class AdminTaagerController extends Controller
             return response()->json(['ok' => true, 'message' => 'Daily sync is disabled.']);
         }
 
-        $totalSynced = 0;
-        if ($taager->hasCredentials()) {
-            $taager->syncCategories();
-            $taager->syncProvinces();
-            for ($page = 1; $page <= 20; $page++) {
-                $res = $taager->syncProducts(null, $page, 50);
-                if (!($res['ok'] ?? false)) {
-                    break;
-                }
-                $count = (int) ($res['synced'] ?? 0);
-                $totalSynced += $count;
-                if ($count < 50) {
-                    break;
-                }
-            }
-        }
+        $res = $taager->hasCredentials()
+            ? $taager->syncFullEgyptCatalog(true)
+            : ['ok' => true, 'synced' => 0, 'message' => 'No Session Token set'];
 
         TaagerSyncLog::create([
             'action' => 'cron_daily_sync',
-            'status' => 'success',
-            'summary' => "المزامنة اليومية التلقائية اكتملت ({$totalSynced} منتج محدث)",
-            'response_payload' => ['synced' => $totalSynced, 'has_api_creds' => $taager->hasCredentials()],
+            'status' => ($res['ok'] ?? false) ? 'success' : 'error',
+            'summary' => 'المزامنة اليومية التلقائية: ' . ($res['message'] ?? 'تمت'),
+            'response_payload' => ['synced' => $res['synced'] ?? 0, 'has_api_creds' => $taager->hasCredentials()],
         ]);
 
         return response()->json([
             'ok' => true,
-            'synced' => $totalSynced,
+            'synced' => $res['synced'] ?? 0,
+            'categories_synced' => $res['categories_synced'] ?? 0,
             'ran_at' => now()->toDateTimeString(),
         ]);
     }

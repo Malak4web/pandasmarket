@@ -8,6 +8,7 @@ use App\Models\Coupon;
 use App\Models\Governorate;
 use App\Models\Product;
 use App\Models\TaagerSetting;
+use App\Services\TaagerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -17,15 +18,62 @@ class ShopController extends Controller
     {
         $settings = TaagerSetting::current();
 
-        $categories = Category::where('is_active', true)
+        // Build clean category tree with recursive product counts
+        $allCats = Category::where('is_active', true)
             ->withCount(['products' => fn ($q) => $q->where('is_active', true)])
             ->orderBy('sort_order')
+            ->orderBy('name')
             ->get();
+
+        $byParent = $allCats->groupBy('parent_id');
+        $calcTotal = function (int $catId) use (&$calcTotal, $byParent, $allCats): int {
+            $cat = $allCats->firstWhere('id', $catId);
+            $sum = (int) ($cat?->products_count ?? 0);
+            foreach ($byParent->get($catId, collect()) as $child) {
+                $sum += $calcTotal($child->id);
+            }
+            return $sum;
+        };
+
+        $topCategories = $allCats->whereNull('parent_id')->values()->map(function ($cat) use ($byParent, $calcTotal) {
+            $children = $byParent->get($cat->id, collect())->map(function ($child) use ($byParent, $calcTotal) {
+                $grandChildren = $byParent->get($child->id, collect())->map(fn ($gc) => [
+                    'id' => $gc->id,
+                    'taager_id' => $gc->taager_id,
+                    'name' => $gc->name,
+                    'slug' => $gc->slug,
+                    'icon' => $gc->icon,
+                    'products_count' => (int) $gc->products_count,
+                ])->values();
+
+                return [
+                    'id' => $child->id,
+                    'taager_id' => $child->taager_id,
+                    'name' => $child->name,
+                    'slug' => $child->slug,
+                    'icon' => $child->icon,
+                    'products_count' => $calcTotal($child->id),
+                    'children' => $grandChildren,
+                ];
+            })->values();
+
+            return [
+                'id' => $cat->id,
+                'taager_id' => $cat->taager_id,
+                'name' => $cat->name,
+                'slug' => $cat->slug,
+                'icon' => $cat->icon,
+                'products_count' => $calcTotal($cat->id),
+                'children' => $children,
+            ];
+        });
 
         $governorates = Governorate::where('is_active', true)
             ->orderBy('shipping_fee')
             ->orderBy('name')
             ->get();
+
+        $totalProducts = Product::where('is_active', true)->count();
 
         $featured = Product::with('category:id,name,slug,icon')
             ->where('is_active', true)
@@ -41,8 +89,10 @@ class ShopController extends Controller
                 'currency' => 'ج.م',
                 'free_shipping_threshold' => (float) $settings->free_shipping_threshold,
                 'taager_connected' => !empty($settings->api_key) || !empty($settings->bearer_token),
+                'total_products' => $totalProducts,
+                'total_categories' => $allCats->count(),
             ],
-            'categories' => $categories,
+            'categories' => $topCategories,
             'governorates' => $governorates,
             'featured_products' => $featured,
             'promo_coupons' => Coupon::where('is_active', true)->get(['code', 'type', 'value', 'min_order']),
@@ -54,8 +104,19 @@ class ShopController extends Controller
         $query = Product::with('category:id,name,slug,icon')
             ->where('is_active', true);
 
-        if ($cat = $request->query('category')) {
-            $query->whereHas('category', fn ($q) => $q->where('slug', $cat)->orWhere('id', $cat));
+        if ($catParam = $request->query('category')) {
+            $cat = Category::where('slug', $catParam)->orWhere('id', $catParam)->orWhere('taager_id', $catParam)->first();
+            if ($cat) {
+                // Include this category AND all its descendant subcategories!
+                $ids = [$cat->id];
+                $level1 = Category::where('parent_id', $cat->id)->pluck('id')->all();
+                $ids = array_merge($ids, $level1);
+                if (!empty($level1)) {
+                    $level2 = Category::whereIn('parent_id', $level1)->pluck('id')->all();
+                    $ids = array_merge($ids, $level2);
+                }
+                $query->whereIn('category_id', array_unique($ids));
+            }
         }
 
         if ($search = trim((string) $request->query('q', ''))) {
@@ -77,17 +138,30 @@ class ShopController extends Controller
             default => $query->orderByDesc('is_featured')->orderByDesc('id'),
         };
 
+        $perPage = min(60, max(12, (int) $request->query('per_page', 24)));
+        $paginated = $query->paginate($perPage);
+
         return response()->json([
-            'products' => $query->limit(60)->get(),
+            'products' => $paginated->items(),
+            'total' => $paginated->total(),
+            'current_page' => $paginated->currentPage(),
+            'last_page' => $paginated->lastPage(),
+            'per_page' => $paginated->perPage(),
         ]);
     }
 
-    public function productLanding(string $slug): JsonResponse
+    public function productLanding(string $slug, TaagerService $taager): JsonResponse
     {
         $product = Product::with([
             'category:id,name,slug,icon',
             'crossSellLinks.crossSellProduct.category:id,name,slug,icon',
         ])->where('slug', $slug)->where('is_active', true)->firstOrFail();
+
+        // Lazy-enrich full Taager gallery/description/specs on first landing page visit if only 1 thumbnail exists
+        if ($product->taager_product_id && count((array) $product->gallery) <= 1 && $taager->hasCredentials()) {
+            $product = $taager->enrichProductDetails($product);
+            $product->load(['category:id,name,slug,icon', 'crossSellLinks.crossSellProduct.category:id,name,slug,icon']);
+        }
 
         $bumpLink = $product->crossSellLinks->firstWhere('type', 'bump');
         $upsellLink = $product->crossSellLinks->firstWhere('type', 'upsell');
@@ -117,7 +191,6 @@ class ShopController extends Controller
 
         $crossSells = $crossSellLinks->map($formatOffer)->filter()->values();
 
-        // Fallback cross-sells if none wired yet
         if ($crossSells->isEmpty()) {
             $crossSells = Product::with('category:id,name,slug,icon')
                 ->where('is_active', true)

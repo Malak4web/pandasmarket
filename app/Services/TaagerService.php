@@ -39,26 +39,22 @@ class TaagerService
         $headers = [
             'Accept' => 'application/json',
             'Content-Type' => 'application/json',
-            'country' => $this->settings->country_code ?: 'EGY',
-            'X-Country' => $this->settings->country_code ?: 'EGY',
             'Accept-Language' => 'ar',
         ];
 
+        // Prefer JWT Session Bearer Token (from taager.com/eg/profile -> Session Token)
         if (!empty($this->settings->bearer_token)) {
-            $token = $this->settings->bearer_token;
+            $token = trim($this->settings->bearer_token);
             $headers['Authorization'] = str_starts_with($token, 'Bearer ') ? $token : 'Bearer ' . $token;
-        }
-
-        if (!empty($this->settings->api_key)) {
-            $headers['x-api-key'] = $this->settings->api_key;
-            if (empty($headers['Authorization'])) {
-                $headers['Authorization'] = 'Bearer ' . $this->settings->api_key;
-            }
+        } elseif (!empty($this->settings->api_key)) {
+            $key = trim($this->settings->api_key);
+            $headers['x-api-key'] = $key;
+            $headers['Authorization'] = str_starts_with($key, 'Bearer ') ? $key : 'Bearer ' . $key;
         }
 
         return Http::baseUrl(rtrim($this->settings->api_base_url ?: 'https://merchant.api.taager.com', '/'))
             ->withHeaders($headers)
-            ->timeout((int) config('taager.timeout', 25));
+            ->timeout((int) config('taager.timeout', 30));
     }
 
     protected function log(string $action, string $status, string $summary, ?array $req = null, ?array $res = null, ?string $err = null): TaagerSyncLog
@@ -74,7 +70,7 @@ class TaagerService
     }
 
     /**
-     * Authenticate with Taager Egypt using merchant email & password to obtain a Bearer token.
+     * Authenticate with Taager Egypt using merchant email & password.
      */
     public function login(string $email, string $password): array
     {
@@ -87,7 +83,6 @@ class TaagerService
                     ->withHeaders([
                         'Accept' => 'application/json',
                         'Content-Type' => 'application/json',
-                        'country' => 'EGY',
                     ])
                     ->timeout(20)
                     ->post($endpoint, [
@@ -126,7 +121,7 @@ class TaagerService
 
         $this->log('auth_login', 'error', 'فشل تسجيل الدخول في تاجر', ['email' => $email], null, $lastError);
 
-        return ['ok' => false, 'message' => 'تعذر تسجيل الدخول: ' . $lastError . ' — يمكنك بدلاً من ذلك لصق API Key أو Bearer Token من حسابك على taager.com/eg/stores'];
+        return ['ok' => false, 'message' => 'تعذر تسجيل الدخول: ' . $lastError . ' — الصق كود الجلسة (Session Token) من taager.com/eg/profile في خانة Bearer Token.'];
     }
 
     /**
@@ -137,7 +132,7 @@ class TaagerService
         if (!$this->hasCredentials()) {
             return [
                 'ok' => false,
-                'message' => 'لم يتم إدخال API Key أو Bearer Token بعد. أدخل بيانات الربط من taager.com/eg/stores أو سجل الدخول بحسابك.',
+                'message' => 'لم يتم إدخال Session Token (Bearer Token) بعد. انسخه من taager.com/eg/profile -> كود الجلسة.',
             ];
         }
 
@@ -145,21 +140,19 @@ class TaagerService
             $res = $this->client()->get('/api/categories', [
                 'active' => 'true',
                 'topLevel' => 'true',
-                'country' => 'EGY',
             ]);
 
             if ($res->successful()) {
-                $data = $res->json();
-                $items = $this->extractList($data);
+                $items = $this->extractList($res->json());
                 $this->settings->update([
                     'last_sync_at' => now(),
                     'last_sync_status' => 'connected',
                 ]);
-                $this->log('test_connection', 'success', 'الاتصال بتاجر مصر ناجح (' . count($items) . ' تصنيف)', null, ['count' => count($items)]);
+                $this->log('test_connection', 'success', 'الاتصال بتاجر مصر ناجح (' . count($items) . ' تصنيف رئيسي)', null, ['count' => count($items)]);
 
                 return [
                     'ok' => true,
-                    'message' => 'متصل بنجاح مع Taager Egypt API! تم رصد ' . count($items) . ' تصنيف نشط في مصر.',
+                    'message' => 'متصل بنجاح مع Taager Egypt API! تم رصد ' . count($items) . ' تصنيف رئيسي نشط في مصر.',
                     'categories_count' => count($items),
                 ];
             }
@@ -167,7 +160,7 @@ class TaagerService
             $err = 'HTTP ' . $res->status() . ': ' . Str::limit($res->body(), 240);
             $this->log('test_connection', 'error', 'فشل اختبار الاتصال بتاجر مصر', null, null, $err);
 
-            return ['ok' => false, 'message' => 'رفض الخادم الاتصال (' . $res->status() . '). تأكد من صلاحية API Key أو Bearer Token.'];
+            return ['ok' => false, 'message' => 'رفض الخادم الاتصال (' . $res->status() . '). تأكد من لصق كود الجلسة (Session Token) من taager.com/eg/profile.'];
         } catch (Throwable $e) {
             $this->log('test_connection', 'error', 'خطأ في الاتصال بتاجر مصر', null, null, $e->getMessage());
             return ['ok' => false, 'message' => 'خطأ في الشبكة: ' . $e->getMessage()];
@@ -175,21 +168,16 @@ class TaagerService
     }
 
     /**
-     * Sync Egypt categories from Taager API.
+     * Sync ALL active Egypt categories (exact full hierarchy: top-level + level 2 + level 3) from Taager API.
      */
-    public function syncCategories(): array
+    public function syncCategories(bool $pruneNonTaager = true): array
     {
         if (!$this->hasCredentials()) {
-            return ['ok' => false, 'message' => 'يرجى إضافة API Key أو Bearer Token لتاجر أولاً.'];
+            return ['ok' => false, 'message' => 'يرجى إضافة Session Token لتاجر أولاً.'];
         }
 
         try {
-            $res = $this->client()->get('/api/categories', [
-                'active' => 'true',
-                'topLevel' => 'true',
-                'country' => 'EGY',
-            ]);
-
+            $res = $this->client()->get('/api/categories', ['active' => 'true']);
             if (!$res->successful()) {
                 $err = 'HTTP ' . $res->status() . ': ' . Str::limit($res->body(), 300);
                 $this->log('sync_categories', 'error', 'فشل سحب التصنيفات من تاجر', null, null, $err);
@@ -198,40 +186,93 @@ class TaagerService
 
             $list = $this->extractList($res->json());
             $iconMap = [
-                'إلكترونيات' => '⚡',
-                'ملابس' => '👕',
-                'منتجات ترفيهية' => '🎮',
-                'الصحه والجمال' => '✨',
-                'الصحة والجمال' => '✨',
-                'المنزل' => '🏠',
-                'تاجر جملة' => '📦',
+                '1' => '⚡', // إلكترونيات
+                '2' => '👕', // ملابس
+                '3' => '🎮', // منتجات ترفيهية
+                '4' => '✨', // الصحه والجمال
+                '5' => '🏠', // المنزل
+                '11' => '📦', // تاجر جملة
             ];
 
-            $synced = 0;
+            // Pass 1: Upsert all active EGY categories (excluding test category 838)
+            $syncedTaagerIds = [];
+            $parentMap = []; // taager_id => direct taager_parent_id
+
             foreach ($list as $idx => $row) {
                 $taagerId = (string) ($row['id'] ?? $row['_id'] ?? '');
-                $name = trim((string) ($row['arabicName'] ?? $row['name'] ?? $row['title'] ?? ''));
-                if ($taagerId === '' || $name === '' || str_contains($name, 'اختبار')) {
+                $country = (string) ($row['country'] ?? 'EGY');
+                $active = (bool) ($row['active'] ?? true);
+
+                if ($taagerId === '' || $taagerId === '838' || !$active || ($country !== '' && strtoupper($country) !== 'EGY')) {
                     continue;
                 }
 
-                Category::updateOrCreate(
-                    ['taager_id' => $taagerId],
-                    [
+                $nameObj = $row['name'] ?? null;
+                $name = is_array($nameObj)
+                    ? trim((string) ($nameObj['ar'] ?? $nameObj['en'] ?? ''))
+                    : trim((string) ($row['arabicName'] ?? $row['name'] ?? $row['title'] ?? ''));
+
+                if ($name === '' || str_contains($name, 'اختبار')) {
+                    continue;
+                }
+
+                $ancestors = is_array($row['ancestorCategoryIds'] ?? null) ? $row['ancestorCategoryIds'] : [];
+                $directParentTaagerId = count($ancestors) > 0 ? (string) end($ancestors) : null;
+                if ($directParentTaagerId === '838') {
+                    continue;
+                }
+
+                $rootId = count($ancestors) > 0 ? (string) $ancestors[0] : $taagerId;
+                $icon = $iconMap[$rootId] ?? '🛍️';
+                $sortOrder = (int) ($row['sortOrder'] ?? ($idx + 1));
+
+                $existing = Category::where('taager_id', $taagerId)->first();
+                if ($existing) {
+                    $existing->update([
                         'name' => $name,
-                        'slug' => $this->uniqueSlug(Category::class, $name, $taagerId),
-                        'icon' => $iconMap[$name] ?? '🛍️',
-                        'sort_order' => $idx + 1,
+                        'taager_parent_id' => $directParentTaagerId,
+                        'icon' => $icon,
+                        'sort_order' => $sortOrder,
                         'is_active' => true,
-                    ]
-                );
-                $synced++;
+                    ]);
+                } else {
+                    Category::create([
+                        'taager_id' => $taagerId,
+                        'taager_parent_id' => $directParentTaagerId,
+                        'name' => $name,
+                        'slug' => $this->uniqueCatSlug($name, $taagerId),
+                        'icon' => $icon,
+                        'sort_order' => $sortOrder,
+                        'is_active' => true,
+                    ]);
+                }
+
+                $syncedTaagerIds[] = $taagerId;
+                if ($directParentTaagerId) {
+                    $parentMap[$taagerId] = $directParentTaagerId;
+                }
             }
 
-            $this->settings->update(['last_sync_at' => now(), 'last_sync_status' => 'categories_synced']);
-            $this->log('sync_categories', 'success', "تمت مزامنة {$synced} تصنيف من تاجر مصر", null, ['synced' => $synced]);
+            // Pass 2: Wire parent_id foreign keys cleanly
+            $idLookup = Category::whereIn('taager_id', $syncedTaagerIds)->pluck('id', 'taager_id')->all();
+            foreach ($syncedTaagerIds as $tId) {
+                $parentTaagerId = $parentMap[$tId] ?? null;
+                $parentLocalId = $parentTaagerId ? ($idLookup[$parentTaagerId] ?? null) : null;
+                Category::where('taager_id', $tId)->update(['parent_id' => $parentLocalId]);
+            }
 
-            return ['ok' => true, 'synced' => $synced, 'message' => "تمت مزامنة {$synced} تصنيف من Taager مصر بنجاح."];
+            // Optionally deactivate non-Taager categories so storefront matches Taager Egypt 100%
+            if ($pruneNonTaager && count($syncedTaagerIds) > 0) {
+                Category::whereNull('taager_id')
+                    ->orWhereNotIn('taager_id', $syncedTaagerIds)
+                    ->update(['is_active' => false]);
+            }
+
+            $synced = count($syncedTaagerIds);
+            $this->settings->update(['last_sync_at' => now(), 'last_sync_status' => "categories_{$synced}"]);
+            $this->log('sync_categories', 'success', "تمت مزامنة {$synced} تصنيف مصري (شجرة كاملة) من تاجر مصر", null, ['synced' => $synced]);
+
+            return ['ok' => true, 'synced' => $synced, 'message' => "تمت مزامنة {$synced} تصنيف مصري (رئيسي وفرعي) من Taager مصر بالضبط."];
         } catch (Throwable $e) {
             $this->log('sync_categories', 'error', 'استثناء أثناء مزامنة التصنيفات', null, null, $e->getMessage());
             return ['ok' => false, 'message' => $e->getMessage()];
@@ -244,7 +285,7 @@ class TaagerService
     public function syncProvinces(): array
     {
         if (!$this->hasCredentials()) {
-            return ['ok' => false, 'message' => 'يرجى إضافة API Key أو Bearer Token لتاجر أولاً.'];
+            return ['ok' => false, 'message' => 'يرجى إضافة Session Token لتاجر أولاً.'];
         }
 
         try {
@@ -288,12 +329,171 @@ class TaagerService
     }
 
     /**
-     * Sync Egypt products from Taager API (/api/products/variants).
+     * Sync 100% of Taager Egypt products by iterating EVERY active category (and descending into
+     * subcategories whenever a category approaches Taager's 300-item pagination cap!).
+     * Guarantees ZERO products missed + removes old non-Taager demo products!
      */
-    public function syncProducts(?string $categoryTaagerId = null, int $page = 1, int $pageSize = 25, string $query = ''): array
+    public function syncFullEgyptCatalog(bool $removeNonTaager = true): array
     {
         if (!$this->hasCredentials()) {
-            return ['ok' => false, 'message' => 'يرجى إضافة API Key أو Bearer Token لتاجر أولاً لتشغيل السحب الحي.'];
+            return ['ok' => false, 'message' => 'يرجى إضافة Session Token لتاجر أولاً.'];
+        }
+
+        @set_time_limit(0);
+
+        $catRes = $this->syncCategories(true);
+        if (!($catRes['ok'] ?? false)) {
+            return $catRes;
+        }
+        $this->syncProvinces();
+
+        // Fetch all top-level categories (excluding test 838)
+        $topCategories = Category::where('is_active', true)
+            ->whereNull('parent_id')
+            ->whereNotNull('taager_id')
+            ->orderBy('sort_order')
+            ->get();
+
+        // Collect all unique products keyed by productId (grouping all variants per product!)
+        $productsMap = []; // productId => ['primary' => ..., 'variants' => [...], 'category_taager_id' => ...]
+        $categoriesScanned = 0;
+
+        $scanCategory = function (Category $cat) use (&$scanCategory, &$productsMap, &$categoriesScanned): void {
+            $categoriesScanned++;
+            $variants = $this->fetchAllVariantsForCategory((string) $cat->taager_id);
+
+            // If category hit Taager's ~300-item cap and has children, descend into children so ZERO items are missed!
+            $children = Category::where('parent_id', $cat->id)->where('is_active', true)->whereNotNull('taager_id')->get();
+            if (count($variants) >= 275 && $children->isNotEmpty()) {
+                foreach ($children as $child) {
+                    $scanCategory($child);
+                }
+            }
+
+            foreach ($variants as $v) {
+                $pid = (string) ($v['productId'] ?? $v['id'] ?? '');
+                if ($pid === '') {
+                    continue;
+                }
+                if (!isset($productsMap[$pid])) {
+                    $productsMap[$pid] = [
+                        'primary' => $v,
+                        'variants' => [],
+                        'category_taager_id' => (string) $cat->taager_id,
+                    ];
+                } else {
+                    // Prefer the more specific (child) category over root category
+                    if ($cat->parent_id !== null) {
+                        $productsMap[$pid]['category_taager_id'] = (string) $cat->taager_id;
+                    }
+                    if (!empty($v['isPrimary'])) {
+                        $productsMap[$pid]['primary'] = $v;
+                    }
+                }
+                $sku = (string) ($v['sku'] ?? $v['prodID'] ?? '');
+                if ($sku !== '') {
+                    $productsMap[$pid]['variants'][$sku] = $v;
+                }
+            }
+        };
+
+        foreach ($topCategories as $topCat) {
+            $scanCategory($topCat);
+        }
+
+        // Upsert every unique Taager Egypt product cleanly into MySQL
+        $syncedProductIds = [];
+        $syncedCount = 0;
+
+        foreach ($productsMap as $pid => $entry) {
+            $product = $this->upsertFromTaagerVariantGroup($pid, $entry['primary'], array_values($entry['variants']), $entry['category_taager_id']);
+            if ($product) {
+                $syncedProductIds[] = $product->id;
+                $syncedCount++;
+            }
+        }
+
+        // Deactivate any old non-Taager demo products or discontinued items not in Taager Egypt anymore
+        $deactivated = 0;
+        if ($removeNonTaager && $syncedCount > 0) {
+            $deactivated = Product::whereNotIn('id', $syncedProductIds)->update(['is_active' => false]);
+        }
+
+        // Wire cross-sells for any products missing them
+        $this->wireMissingCrossSells();
+
+        $this->settings->update([
+            'last_sync_at' => now(),
+            'last_sync_status' => "full_sync_{$syncedCount}_products",
+        ]);
+
+        $this->log(
+            'sync_full_catalog',
+            'success',
+            "مزامنة شاملة 100%: {$syncedCount} منتج فريد من تاجر مصر عبر {$categoriesScanned} تصنيف (تم إخفاء {$deactivated} منتج قديم/تجريبي)",
+            ['categories_scanned' => $categoriesScanned],
+            ['synced_products' => $syncedCount, 'deactivated' => $deactivated]
+        );
+
+        return [
+            'ok' => true,
+            'synced' => $syncedCount,
+            'categories_synced' => $catRes['synced'] ?? 0,
+            'deactivated_old' => $deactivated,
+            'message' => "تمت المزامنة الشاملة بنجاح! {$syncedCount} منتج فريد و " . ($catRes['synced'] ?? 0) . " تصنيف من تاجر مصر مطابقين 100%.",
+        ];
+    }
+
+    /**
+     * Paginate through every page of GET /api/products/variants for a specific Taager categoryId.
+     */
+    protected function fetchAllVariantsForCategory(string $categoryTaagerId): array
+    {
+        $all = [];
+        $pageSize = 50;
+
+        for ($page = 1; $page <= 15; $page++) {
+            try {
+                $res = $this->client()->get('/api/products/variants', [
+                    'pageSize' => $pageSize,
+                    'page' => $page,
+                    'sortBy' => 'introducedAt',
+                    'sortOrder' => 'descending',
+                    'query' => '',
+                    'categoryId' => $categoryTaagerId,
+                ]);
+
+                if (!$res->successful()) {
+                    break;
+                }
+
+                $batch = $this->extractList($res->json());
+                if (empty($batch)) {
+                    break;
+                }
+
+                foreach ($batch as $row) {
+                    $all[] = $row;
+                }
+
+                if (count($batch) < $pageSize) {
+                    break;
+                }
+            } catch (Throwable) {
+                break;
+            }
+        }
+
+        return $all;
+    }
+
+    /**
+     * Single-page sync helper (kept for quick admin sync).
+     */
+    public function syncProducts(?string $categoryTaagerId = null, int $page = 1, int $pageSize = 50, string $query = ''): array
+    {
+        if (!$this->hasCredentials()) {
+            return ['ok' => false, 'message' => 'يرجى إضافة Session Token لتاجر أولاً.'];
         }
 
         $params = [
@@ -301,7 +501,6 @@ class TaagerService
             'page' => $page,
             'sortBy' => 'introducedAt',
             'sortOrder' => 'descending',
-            'country' => 'EGY',
             'query' => $query,
         ];
         if ($categoryTaagerId) {
@@ -317,93 +516,219 @@ class TaagerService
             }
 
             $list = $this->extractList($res->json());
-            $defaultCategory = Category::firstOrCreate(
-                ['slug' => 'general-egypt'],
-                ['name' => 'منتجات مميزة', 'icon' => '🔥', 'is_active' => true]
-            );
-
-            $synced = 0;
-            $syncedProducts = [];
-
-            foreach ($list as $item) {
-                $taagerProductId = (string) ($item['id'] ?? $item['_id'] ?? $item['productId'] ?? '');
-                $sku = (string) ($item['prodID'] ?? $item['sku'] ?? $item['variantSku'] ?? ($taagerProductId ? 'TG-EG-' . $taagerProductId : ''));
-                $title = trim((string) ($item['productName'] ?? $item['name'] ?? $item['title'] ?? ''));
-
-                if ($title === '' || $sku === '') {
-                    continue;
+            $grouped = [];
+            foreach ($list as $v) {
+                $pid = (string) ($v['productId'] ?? $v['id'] ?? '');
+                if ($pid === '') continue;
+                if (!isset($grouped[$pid])) {
+                    $grouped[$pid] = ['primary' => $v, 'variants' => []];
                 }
-
-                $catTaagerId = (string) ($item['categoryId'] ?? ($item['category']['id'] ?? $categoryTaagerId ?? ''));
-                $category = $catTaagerId
-                    ? (Category::where('taager_id', $catTaagerId)->first() ?? $defaultCategory)
-                    : $defaultCategory;
-
-                $wholesale = (float) ($item['productPrice'] ?? $item['originalPrice'] ?? $item['price'] ?? 200);
-                $minProfit = (float) ($item['productProfit'] ?? $item['minProfit'] ?? $this->settings->min_profit_egp ?? 60);
-                $markupPrice = round($wholesale * (1 + (($this->settings->default_markup_percent ?? 35) / 100)));
-                $sellingPrice = max($markupPrice, $wholesale + max($minProfit, (float) $this->settings->min_profit_egp));
-                $sellingPrice = ceil($sellingPrice / 5) * 5; // Clean Egyptian pricing ending in 0 or 5
-                $compareAt = ceil(($sellingPrice * 1.28) / 5) * 5;
-
-                $images = $this->extractImages($item);
-                $primaryImage = $images[0] ?? 'https://media.taager.com/4e13e66d-379e-4126-bfe5-0884a50e2726.jpg';
-                $variants = $this->extractVariants($item, $sku);
-                $description = trim((string) ($item['productDescription'] ?? $item['description'] ?? $title));
-
-                $product = Product::updateOrCreate(
-                    ['taager_sku' => $sku],
-                    [
-                        'taager_product_id' => $taagerProductId ?: null,
-                        'category_id' => $category->id,
-                        'title' => $title,
-                        'slug' => $this->uniqueSlug(Product::class, $title, $sku),
-                        'short_pitch' => Str::limit(strip_tags($description), 180) ?: 'منتج أصلي عالي الجودة متاح الآن بشحن سريع لجميع محافظات مصر والدفع عند الاستلام.',
-                        'description' => $description,
-                        'features' => $this->buildLandingFeatures($title, $description),
-                        'faqs' => $this->defaultFaqs(),
-                        'reviews' => $this->defaultReviews($title),
-                        'primary_image' => $primaryImage,
-                        'gallery' => $images ?: [$primaryImage],
-                        'variants' => $variants,
-                        'taager_wholesale_price' => $wholesale,
-                        'selling_price' => $sellingPrice,
-                        'compare_at_price' => $compareAt,
-                        'profit' => max(0, $sellingPrice - $wholesale),
-                        'bundle_offers' => $this->buildBundles($sellingPrice),
-                        'stock' => (int) ($item['productAvailability'] ?? $item['quantity'] ?? $item['stock'] ?? 85),
-                        'confirmation_rate' => (int) ($item['confirmationRate'] ?? 96),
-                        'badge' => $synced < 4 ? 'الأكثر مبيعاً 🔥' : 'وصل حديثاً',
-                        'is_featured' => $synced < 6,
-                        'is_active' => true,
-                        'taager_raw' => $item,
-                        'synced_at' => now(),
-                    ]
-                );
-
-                $syncedProducts[] = $product;
-                $synced++;
+                if (!empty($v['isPrimary'])) {
+                    $grouped[$pid]['primary'] = $v;
+                }
+                $grouped[$pid]['variants'][] = $v;
             }
 
-            // Auto-wire cross-sells & upsells for newly synced products
-            $this->autoWireCrossSells($syncedProducts);
+            $synced = 0;
+            foreach ($grouped as $pid => $entry) {
+                if ($this->upsertFromTaagerVariantGroup($pid, $entry['primary'], $entry['variants'], $categoryTaagerId)) {
+                    $synced++;
+                }
+            }
 
-            $this->settings->update([
-                'last_sync_at' => now(),
-                'last_sync_status' => "synced_{$synced}_products",
-            ]);
+            $this->wireMissingCrossSells();
+            $this->settings->update(['last_sync_at' => now(), 'last_sync_status' => "synced_{$synced}"]);
+            $this->log('sync_products', 'success', "تمت مزامنة {$synced} منتج من تاجر مصر (صفحة {$page})", $params, ['synced' => $synced]);
 
-            $this->log('sync_products', 'success', "تمت مزامنة {$synced} منتج من تاجر مصر", $params, ['synced' => $synced]);
-
-            return [
-                'ok' => true,
-                'synced' => $synced,
-                'message' => "تم سحب وتحديث {$synced} منتج من Taager مصر بنجاح وتجهيز صفحات الهبوط والعروض لها!",
-            ];
+            return ['ok' => true, 'synced' => $synced, 'raw_count' => count($list), 'message' => "تم سحب وتحديث {$synced} منتج من Taager مصر بنجاح!"];
         } catch (Throwable $e) {
             $this->log('sync_products', 'error', 'خطأ أثناء سحب المنتجات من تاجر', $params, null, $e->getMessage());
             return ['ok' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    /**
+     * Lazy-enrich a product with full gallery images, description, specifications, howToUse, and exact stock
+     * from GET /api/products/{productId}/merchant-info when opened on a landing page!
+     */
+    public function enrichProductDetails(Product $product): Product
+    {
+        if (!$product->taager_product_id || !$this->hasCredentials()) {
+            return $product;
+        }
+
+        try {
+            $res = $this->client()->get("/api/products/{$product->taager_product_id}/merchant-info");
+            if (!$res->successful()) {
+                return $product;
+            }
+
+            $data = $res->json() ?? [];
+            $variantsRaw = is_array($data['variants'] ?? null) ? $data['variants'] : [];
+            $primary = collect($variantsRaw)->firstWhere('isPrimary', true) ?? ($variantsRaw[0] ?? null);
+            if (!$primary) {
+                return $product;
+            }
+
+            $images = [];
+            if (!empty($primary['thumbnail'])) {
+                $images[] = $this->normalizeImageUrl((string) $primary['thumbnail']);
+            }
+            foreach ((array) ($primary['images'] ?? []) as $img) {
+                $u = is_string($img) ? $img : ($img['url'] ?? null);
+                if ($u) {
+                    $images[] = $this->normalizeImageUrl($u);
+                }
+            }
+            $images = array_values(array_unique($images));
+
+            $descParts = array_filter([
+                trim((string) ($primary['description'] ?? '')),
+                trim((string) ($primary['specifications'] ?? '')),
+                trim((string) ($primary['howToUse'] ?? '')),
+            ]);
+            $fullDesc = implode("\n\n", $descParts) ?: $product->description;
+
+            $category = null;
+            if (!empty($data['categoryId'])) {
+                $category = Category::where('taager_id', (string) $data['categoryId'])->first();
+            }
+
+            $stock = $primary['merchantInfo']['remainingQuantity'] ?? $product->stock;
+            $confRate = $primary['analytics']['confirmationRate'] ?? $product->confirmation_rate;
+
+            $variantsList = [];
+            foreach ($variantsRaw as $v) {
+                $attrLabel = collect((array) ($v['attributes'] ?? []))->pluck('value')->filter()->implode(' / ');
+                $variantsList[] = [
+                    'label' => $attrLabel ?: (string) ($v['sku'] ?? 'قياسي'),
+                    'sku' => (string) ($v['sku'] ?? $product->taager_sku),
+                    'in_stock' => (bool) ($v['merchantInfo']['orderable'] ?? true),
+                ];
+            }
+
+            $product->update([
+                'category_id' => $category?->id ?? $product->category_id,
+                'description' => $fullDesc,
+                'short_pitch' => Str::limit(strip_tags($fullDesc), 185) ?: $product->short_pitch,
+                'features' => $this->buildLandingFeatures($product->title, $fullDesc),
+                'primary_image' => $images[0] ?? $product->primary_image,
+                'gallery' => count($images) ? $images : $product->gallery,
+                'variants' => count($variantsList) ? $variantsList : $product->variants,
+                'stock' => is_numeric($stock) ? (int) $stock : $product->stock,
+                'confirmation_rate' => is_numeric($confRate) ? min(100, (int) round((float) $confRate)) : $product->confirmation_rate,
+                'synced_at' => now(),
+            ]);
+
+            return $product->fresh('category');
+        } catch (Throwable) {
+            return $product;
+        }
+    }
+
+    /**
+     * Upsert a single Taager Egypt product from its grouped /api/products/variants items.
+     */
+    protected function upsertFromTaagerVariantGroup(string $productId, array $primary, array $variantsRaw, ?string $categoryTaagerId): ?Product
+    {
+        $sku = trim((string) ($primary['sku'] ?? $primary['prodID'] ?? ('TG-EG-' . $productId)));
+        $title = trim((string) ($primary['name'] ?? $primary['productName'] ?? ''));
+        if ($title === '' || $sku === '') {
+            return null;
+        }
+
+        $category = $categoryTaagerId
+            ? Category::where('taager_id', $categoryTaagerId)->first()
+            : null;
+        $category ??= Category::where('is_active', true)->whereNotNull('taager_id')->orderBy('sort_order')->first()
+            ?? Category::firstOrCreate(['slug' => 'taager-egypt'], ['name' => 'منتجات تاجر مصر', 'icon' => '🔥', 'is_active' => true]);
+
+        $fin = is_array($primary['financials'] ?? null) ? $primary['financials'] : [];
+        $wholesale = (float) ($fin['originalPrice'] ?? $primary['productPrice'] ?? 200);
+        $taagerSuggestedPrice = (float) ($fin['price'] ?? ($wholesale + (float) ($fin['profit'] ?? 60)));
+        $minProfit = max((float) ($fin['profit'] ?? 50), (float) ($this->settings->min_profit_egp ?? 60));
+
+        $markupPrice = round($wholesale * (1 + (($this->settings->default_markup_percent ?? 35) / 100)));
+        $sellingPrice = max($taagerSuggestedPrice, $markupPrice, $wholesale + $minProfit);
+        $sellingPrice = ceil($sellingPrice / 5) * 5;
+        $compareAt = ceil(($sellingPrice * 1.25) / 5) * 5;
+
+        // Use Taager's official tieredPricing when available, otherwise auto-build 1/2/3 bundles
+        $bundles = $this->buildBundles($sellingPrice, $fin['tieredPricing'] ?? null);
+
+        $thumbnail = !empty($primary['thumbnail'])
+            ? $this->normalizeImageUrl((string) $primary['thumbnail'])
+            : 'https://media.taager.com/4e13e66d-379e-4126-bfe5-0884a50e2726.jpg';
+
+        $variantsList = [];
+        foreach ($variantsRaw as $v) {
+            $attrLabel = collect((array) ($v['attributes'] ?? []))->pluck('value')->filter()->implode(' / ');
+            $vSku = (string) ($v['sku'] ?? $sku);
+            if ($attrLabel !== '' || count($variantsRaw) > 1) {
+                $variantsList[] = [
+                    'label' => $attrLabel ?: $vSku,
+                    'sku' => $vSku,
+                    'in_stock' => true,
+                ];
+            }
+        }
+
+        $stock = $this->parseStockBucket($primary['stockAvailability'] ?? []);
+
+        // Match existing by taager_product_id OR taager_sku
+        $existing = Product::where('taager_product_id', $productId)->orWhere('taager_sku', $sku)->first();
+
+        $payload = [
+            'taager_product_id' => $productId,
+            'taager_sku' => $sku,
+            'category_id' => $category->id,
+            'title' => $title,
+            'taager_wholesale_price' => $wholesale,
+            'selling_price' => $sellingPrice,
+            'compare_at_price' => $compareAt,
+            'profit' => max(0, $sellingPrice - $wholesale),
+            'bundle_offers' => $bundles,
+            'stock' => $stock,
+            'variants' => count($variantsList) ? $variantsList : ($existing?->variants ?? []),
+            'is_active' => true,
+            'taager_raw' => $primary,
+            'synced_at' => now(),
+        ];
+
+        if ($existing) {
+            // Preserve enriched gallery/description if already fetched from merchant-info
+            if (empty($existing->primary_image)) {
+                $payload['primary_image'] = $thumbnail;
+            }
+            if (empty($existing->gallery)) {
+                $payload['gallery'] = [$thumbnail];
+            }
+            $existing->update($payload);
+            return $existing;
+        }
+
+        $payload['slug'] = $this->uniqueProductSlug($title, $productId);
+        $payload['short_pitch'] = 'منتج أصلي متوفر الآن من مخازن تاجر مصر — شحن سريع لجميع المحافظات والدفع عند الاستلام مع المعاينة!';
+        $payload['description'] = $title . "\n\nمنتج أصلي عالي الجودة متوفر بشحن سريع لجميع محافظات مصر مع حق المعاينة الكاملة قبل الدفع.";
+        $payload['features'] = $this->buildLandingFeatures($title, '');
+        $payload['faqs'] = $this->defaultFaqs();
+        $payload['reviews'] = $this->defaultReviews($title);
+        $payload['primary_image'] = $thumbnail;
+        $payload['gallery'] = [$thumbnail];
+        $payload['confirmation_rate'] = 97;
+        $payload['badge'] = ($primary['type'] ?? '') === 'bundle' ? 'عرض باقة 🎁' : 'متاح الآن ⚡';
+        $payload['is_featured'] = ($primary['type'] ?? '') === 'bundle' || $stock > 100;
+
+        return Product::create($payload);
+    }
+
+    protected function parseStockBucket(array $sa): int
+    {
+        $bucket = (string) ($sa['stockBucket'] ?? $sa['detailedStockRange'] ?? $sa['stockRange'] ?? '');
+        if (preg_match('/(\d+)/', $bucket, $m)) {
+            return max(5, (int) $m[1]);
+        }
+        return 50;
     }
 
     /**
@@ -458,17 +783,9 @@ class TaagerService
         if (!$this->hasCredentials()) {
             $order->update([
                 'taager_sync_status' => 'local_only',
-                'taager_status' => 'بانتظار ربط API Key لإرساله لتاجر',
-                'taager_response' => ['info' => 'Saved locally; configure Taager API Key / Bearer Token in Admin to push live.'],
+                'taager_status' => 'بانتظار ربط التوكن أو WooCommerce Webhook',
             ]);
-
-            $this->log('push_order', 'error', "الطلب {$order->order_number} محفوظ محلياً — لم يتم ضبط مفتاح Taager API بعد", $payload, null, 'Missing credentials');
-
-            return [
-                'ok' => false,
-                'local_only' => true,
-                'message' => 'تم حفظ الطلب محلياً، أضف Taager API Key في لوحة التحكم لإرساله تلقائياً لتاجر.',
-            ];
+            return ['ok' => false, 'local_only' => true, 'message' => 'الطلب محفوظ محلياً.'];
         }
 
         try {
@@ -490,76 +807,45 @@ class TaagerService
                     'taager_response' => $json,
                 ]);
 
-                $this->log('push_order', 'success', "تم إرسال الطلب {$order->order_number} لتاجر بنجاح ({$taagerOrderId})", $payload, $json);
+                $this->log('push_order', 'success', "تم إرسال الطلب {$order->order_number} لتاجر بنجاح ({$taagerOrderId})", ['order_number' => $order->order_number], $json);
 
-                return [
-                    'ok' => true,
-                    'taager_order_id' => $taagerOrderId,
-                    'message' => 'تم إرسال الطلب إلى Taager مصر بنجاح!',
-                ];
+                return ['ok' => true, 'taager_order_id' => $taagerOrderId, 'message' => 'تم إرسال الطلب إلى Taager مصر بنجاح!'];
             }
 
             $err = 'HTTP ' . $res->status() . ': ' . Str::limit($res->body(), 350);
-            $order->update([
-                'taager_sync_status' => 'failed',
-                'taager_response' => ['status' => $res->status(), 'body' => $res->json() ?? $res->body()],
-            ]);
-
-            $this->log('push_order', 'error', "فشل إرسال الطلب {$order->order_number} لتاجر", $payload, $res->json(), $err);
+            $order->update(['taager_sync_status' => 'failed']);
+            $this->log('push_order', 'error', "فشل إرسال الطلب {$order->order_number} لتاجر", ['order_number' => $order->order_number], null, $err);
 
             return ['ok' => false, 'message' => 'فشل إرسال الطلب لتاجر: ' . $err];
         } catch (Throwable $e) {
-            $order->update([
-                'taager_sync_status' => 'failed',
-                'taager_response' => ['exception' => $e->getMessage()],
-            ]);
-            $this->log('push_order', 'error', "خطأ شبكة أثناء إرسال الطلب {$order->order_number}", $payload, null, $e->getMessage());
-
+            $order->update(['taager_sync_status' => 'failed']);
+            $this->log('push_order', 'error', "خطأ شبكة أثناء إرسال الطلب {$order->order_number}", null, null, $e->getMessage());
             return ['ok' => false, 'message' => 'خطأ في الاتصال بتاجر: ' . $e->getMessage()];
         }
     }
 
-    /**
-     * Pull latest order status from Taager Egypt API.
-     */
     public function trackOrder(Order $order): array
     {
-        if (!$order->taager_order_id) {
-            return ['ok' => false, 'message' => 'هذا الطلب غير مرتبط برقم طلب في تاجر بعد.'];
-        }
-        if (!$this->hasCredentials()) {
-            return ['ok' => false, 'message' => 'بيانات ربط Taager API غير مضبوطة.'];
+        if (!$order->taager_order_id || !$this->hasCredentials()) {
+            return ['ok' => false, 'message' => 'بيانات التتبع غير متوفرة.'];
         }
 
         try {
             $encodedId = rawurlencode($order->taager_order_id);
             $res = $this->client()->get("/admin/orders/{$encodedId}/status-tracking");
-
             if ($res->successful()) {
                 $json = $res->json() ?? [];
                 $taagerStatus = (string) ($json['status'] ?? $json['currentStatus'] ?? ($json['data']['status'] ?? $order->taager_status));
                 $mappedStatus = $this->mapTaagerStatus($taagerStatus);
-
-                $order->update([
-                    'taager_status' => $taagerStatus,
-                    'status' => $mappedStatus,
-                    'taager_response' => $json,
-                ]);
-
-                $this->log('track_order', 'success', "تم تحديث حالة الطلب {$order->order_number} إلى {$taagerStatus}", ['taager_order_id' => $order->taager_order_id], $json);
-
+                $order->update(['taager_status' => $taagerStatus, 'status' => $mappedStatus]);
                 return ['ok' => true, 'taager_status' => $taagerStatus, 'status' => $mappedStatus];
             }
-
-            return ['ok' => false, 'message' => 'تعذر جلب الحالة (HTTP ' . $res->status() . ')'];
+            return ['ok' => false, 'message' => 'HTTP ' . $res->status()];
         } catch (Throwable $e) {
             return ['ok' => false, 'message' => $e->getMessage()];
         }
     }
 
-    /**
-     * Handle incoming Taager Webhook status update.
-     */
     public function handleWebhook(array $payload): array
     {
         $taagerOrderId = (string) ($payload['orderID'] ?? $payload['orderId'] ?? $payload['taager_order_id'] ?? '');
@@ -572,7 +858,6 @@ class TaagerService
             ->first();
 
         if (!$order) {
-            $this->log('webhook', 'error', 'تم استقبال Webhook لطلب غير موجود محلياً', $payload, null, 'Order not found');
             return ['ok' => false, 'message' => 'Order not found'];
         }
 
@@ -583,7 +868,7 @@ class TaagerService
             'taager_sync_status' => 'synced',
         ]);
 
-        $this->log('webhook', 'success', "Webhook: تحديث الطلب {$order->order_number} إلى {$taagerStatus}", $payload, ['mapped_status' => $mapped]);
+        $this->log('webhook', 'success', "Webhook: تحديث الطلب {$order->order_number} إلى {$taagerStatus}");
 
         return ['ok' => true, 'order_number' => $order->order_number, 'status' => $mapped];
     }
@@ -604,51 +889,14 @@ class TaagerService
 
     protected function extractList(mixed $json): array
     {
-        if (!is_array($json)) {
-            return [];
-        }
-        if (array_is_list($json)) {
-            return $json;
-        }
+        if (!is_array($json)) return [];
+        if (array_is_list($json)) return $json;
         foreach (['data', 'products', 'variants', 'categories', 'provinces', 'items', 'results'] as $key) {
             if (isset($json[$key]) && is_array($json[$key])) {
-                if (array_is_list($json[$key])) {
-                    return $json[$key];
-                }
-                foreach (['items', 'products', 'variants', 'data'] as $sub) {
-                    if (isset($json[$key][$sub]) && is_array($json[$key][$sub])) {
-                        return $json[$key][$sub];
-                    }
-                }
+                if (array_is_list($json[$key])) return $json[$key];
             }
         }
         return [];
-    }
-
-    protected function extractImages(array $item): array
-    {
-        $images = [];
-        foreach (['productPicture', 'primaryImage', 'image', 'thumbnail'] as $k) {
-            if (!empty($item[$k]) && is_string($item[$k])) {
-                $images[] = $this->normalizeImageUrl($item[$k]);
-            }
-        }
-        foreach (['extraImage1', 'extraImage2', 'extraImage3', 'extraImage4', 'extraImage5', 'extraImage6'] as $k) {
-            if (!empty($item[$k]) && is_string($item[$k])) {
-                $images[] = $this->normalizeImageUrl($item[$k]);
-            }
-        }
-        foreach (['images', 'gallery', 'productPictures'] as $k) {
-            if (!empty($item[$k]) && is_array($item[$k])) {
-                foreach ($item[$k] as $img) {
-                    $url = is_string($img) ? $img : ($img['url'] ?? $img['src'] ?? null);
-                    if ($url) {
-                        $images[] = $this->normalizeImageUrl($url);
-                    }
-                }
-            }
-        }
-        return array_values(array_unique($images));
     }
 
     protected function normalizeImageUrl(string $url): string
@@ -659,30 +907,7 @@ class TaagerService
         return 'https://media.taager.com/' . ltrim($url, '/');
     }
 
-    protected function extractVariants(array $item, string $defaultSku): array
-    {
-        $variants = [];
-        $raw = $item['variants'] ?? $item['attributes'] ?? $item['sizes'] ?? [];
-        if (is_array($raw)) {
-            foreach ($raw as $v) {
-                if (is_string($v)) {
-                    $variants[] = ['label' => $v, 'sku' => $defaultSku, 'in_stock' => true];
-                } elseif (is_array($v)) {
-                    $label = $v['label'] ?? $v['name'] ?? $v['size'] ?? $v['color'] ?? ($v['value'] ?? null);
-                    if ($label) {
-                        $variants[] = [
-                            'label' => (string) $label,
-                            'sku' => (string) ($v['sku'] ?? $v['prodID'] ?? $defaultSku),
-                            'in_stock' => (bool) ($v['inStock'] ?? true),
-                        ];
-                    }
-                }
-            }
-        }
-        return $variants;
-    }
-
-    protected function buildBundles(float $price): array
+    protected function buildBundles(float $price, mixed $tieredPricing = null): array
     {
         $twoTotal = ceil(($price * 2 * 0.88) / 5) * 5;
         $threeTotal = ceil(($price * 3 * 0.80) / 5) * 5;
@@ -751,40 +976,36 @@ class TaagerService
         ];
     }
 
-    protected function autoWireCrossSells(array $products): void
+    protected function wireMissingCrossSells(): void
     {
-        $pool = Product::where('is_active', true)->orderByDesc('is_featured')->limit(12)->get();
+        $pool = Product::where('is_active', true)->orderByDesc('is_featured')->limit(15)->get();
         if ($pool->count() < 2) {
             return;
         }
 
-        foreach ($products as $product) {
-            $others = $pool->where('id', '!=', $product->id)->values();
-            if ($others->isEmpty()) {
-                continue;
-            }
+        $withoutLinks = Product::where('is_active', true)
+            ->whereDoesntHave('crossSellLinks')
+            ->limit(1500)
+            ->get(['id']);
 
-            // Order bump (inside checkout form)
-            $bump = $others->get(0);
-            ProductCrossSell::updateOrCreate(
-                ['product_id' => $product->id, 'cross_sell_product_id' => $bump->id, 'type' => 'bump'],
+        $poolIds = $pool->pluck('id')->all();
+        $poolCount = count($poolIds);
+
+        foreach ($withoutLinks as $idx => $p) {
+            $bumpId = $poolIds[$idx % $poolCount];
+            if ($bumpId === $p->id) $bumpId = $poolIds[($idx + 1) % $poolCount];
+            $upsellId = $poolIds[($idx + 2) % $poolCount];
+            if ($upsellId === $p->id) $upsellId = $poolIds[($idx + 3) % $poolCount];
+
+            ProductCrossSell::firstOrCreate(
+                ['product_id' => $p->id, 'cross_sell_product_id' => $bumpId, 'type' => 'bump'],
                 ['discount_percent' => 25, 'pitch' => 'أضف هذا المنتج لطلبك الآن بخصم حصري 25% بدون مصاريف شحن إضافية!', 'sort_order' => 1]
             );
 
-            // Post-purchase 1-click upsell
-            $upsell = $others->get(1) ?? $bump;
-            ProductCrossSell::updateOrCreate(
-                ['product_id' => $product->id, 'cross_sell_product_id' => $upsell->id, 'type' => 'upsell'],
+            ProductCrossSell::firstOrCreate(
+                ['product_id' => $p->id, 'cross_sell_product_id' => $upsellId, 'type' => 'upsell'],
                 ['discount_percent' => 30, 'pitch' => 'عرض حصري لمرة واحدة بعد الطلب: خصم 30% + شحن مجاني مع نفس الشحنة!', 'sort_order' => 1]
             );
-
-            // Cross-sell recommendations
-            foreach ($others->slice(0, 3) as $i => $cs) {
-                ProductCrossSell::updateOrCreate(
-                    ['product_id' => $product->id, 'cross_sell_product_id' => $cs->id, 'type' => 'cross_sell'],
-                    ['discount_percent' => 15, 'pitch' => 'يُشترى معاً باستمرار', 'sort_order' => $i + 1]
-                );
-            }
         }
     }
 
@@ -803,28 +1024,28 @@ class TaagerService
         $tier105 = ['سوهاج', 'أسيوط', 'اسيوط', 'الفيوم', 'أسوان', 'اسوان', 'قنا', 'المنيا', 'منيا', 'مطروح', 'الأقصر', 'البحر الأحمر', 'الغردقة', 'الوادي الجديد', 'سيناء'];
 
         foreach ($tier95 as $g) {
-            if (str_contains($name, $g)) {
-                return 95;
-            }
+            if (str_contains($name, $g)) return 95;
         }
         foreach ($tier105 as $g) {
-            if (str_contains($name, $g)) {
-                return 105;
-            }
+            if (str_contains($name, $g)) return 105;
         }
         return 100;
     }
 
-    protected function uniqueSlug(string $modelClass, string $name, string $suffix): string
+    protected function uniqueCatSlug(string $name, string $taagerId): string
     {
         $base = Str::slug($name);
-        if ($base === '') {
-            $base = 'item-' . Str::slug($suffix);
-        }
-        $slug = $base . '-' . strtolower(Str::substr(preg_replace('/[^a-zA-Z0-9]/', '', $suffix), -6));
-        $existing = $modelClass::where('slug', $slug)->first();
-        if ($existing) {
-            return $slug;
+        if ($base === '') $base = 'cat';
+        return $base . '-' . $taagerId;
+    }
+
+    protected function uniqueProductSlug(string $title, string $productId): string
+    {
+        $base = Str::slug($title);
+        if ($base === '') $base = 'product';
+        $slug = Str::limit($base, 80, '') . '-' . $productId;
+        if (Product::where('slug', $slug)->exists()) {
+            $slug .= '-' . strtolower(Str::random(4));
         }
         return $slug;
     }

@@ -7,31 +7,14 @@ use Illuminate\Console\Command;
 
 class TaagerSyncCommand extends Command
 {
-    protected $signature = 'taager:sync {--pages=2 : Number of product pages to sync} {--category= : Optional Taager Category ID}';
-    protected $description = 'Sync categories, Egypt provinces, and products live from Taager Egypt API';
+    protected $signature = 'taager:sync';
+    protected $description = 'Sync 100% of Taager Egypt categories, provinces, and products live from Taager API';
 
     public function handle(TaagerService $taager): int
     {
-        $this->info('Starting Taager Egypt (EGY) API Sync...');
-
-        $cat = $taager->syncCategories();
-        $this->line('Categories: ' . ($cat['message'] ?? 'done'));
-
-        $prov = $taager->syncProvinces();
-        $this->line('Provinces: ' . ($prov['message'] ?? 'done'));
-
-        $pages = max(1, (int) $this->option('pages'));
-        $catId = $this->option('category');
-
-        for ($p = 1; $p <= $pages; $p++) {
-            $res = $taager->syncProducts($catId ?: null, $p, 25);
-            $this->line("Products page {$p}: " . ($res['message'] ?? 'done'));
-            if (!($res['ok'] ?? false)) {
-                return self::FAILURE;
-            }
-        }
-
-        $this->info('Taager Egypt sync completed!');
-        return self::SUCCESS;
+        $this->info('Starting Full 100% Taager Egypt (EGY) Catalog Sync...');
+        $res = $taager->syncFullEgyptCatalog(true);
+        $this->line($res['message'] ?? 'done');
+        return ($res['ok'] ?? false) ? self::SUCCESS : self::FAILURE;
     }
 }

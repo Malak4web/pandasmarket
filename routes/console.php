@@ -8,8 +8,8 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-// Automatic Daily Taager Egypt Catalog Sync (03:00 AM Cairo time)
-Schedule::command('taager:sync --pages=20')
+// Automatic Daily 100% Taager Egypt Catalog Sync (03:00 AM Cairo time)
+Schedule::command('taager:sync')
     ->dailyAt('03:00')
     ->timezone('Africa/Cairo')
     ->withoutOverlapping()
