@@ -456,10 +456,47 @@ HTML;
         return response()->json($bridge->formatOrder($order->fresh('items')));
     }
 
+    protected function formatWebhook(WcWebhook $wh): array
+    {
+        $parts = explode('.', $wh->topic ?: 'order.created');
+        $resource = $parts[0] ?? 'order';
+        $event = $parts[1] ?? 'created';
+        $hookMap = [
+            'order.created' => ['woocommerce_new_order'],
+            'order.updated' => ['woocommerce_update_order'],
+            'order.deleted' => ['wp_trash_post'],
+            'product.created' => ['woocommerce_new_product'],
+            'product.updated' => ['woocommerce_update_product'],
+        ];
+        $created = ($wh->created_at ?? now())->format('Y-m-d\TH:i:s');
+        $updated = ($wh->updated_at ?? now())->format('Y-m-d\TH:i:s');
+        $base = $this->cleanBaseUrl();
+
+        return [
+            'id' => (int) $wh->id,
+            'name' => $wh->name,
+            'status' => $wh->status,
+            'topic' => $wh->topic,
+            'resource' => $resource,
+            'event' => $event,
+            'hooks' => $hookMap[$wh->topic] ?? ["woocommerce_{$event}_{$resource}"],
+            'delivery_url' => $wh->delivery_url,
+            'secret' => (string) $wh->secret,
+            'date_created' => $created,
+            'date_created_gmt' => $created,
+            'date_modified' => $updated,
+            'date_modified_gmt' => $updated,
+            '_links' => [
+                'self' => [['href' => "{$base}/wp-json/wc/v3/webhooks/{$wh->id}"]],
+                'collection' => [['href' => "{$base}/wp-json/wc/v3/webhooks"]],
+            ],
+        ];
+    }
+
     public function listWebhooks(Request $request): JsonResponse
     {
         if (!$this->authenticateWc($request)) return $this->unauthorized();
-        return response()->json(WcWebhook::all());
+        return response()->json(WcWebhook::all()->map(fn ($w) => $this->formatWebhook($w))->values());
     }
 
     public function createWebhook(Request $request): JsonResponse
@@ -474,6 +511,18 @@ HTML;
             'api_version' => (string) $request->input('api_version', 'wp_api_v3'),
         ]);
 
+        // Real WooCommerce pings delivery_url with webhook_id upon creation
+        if (!empty($wh->delivery_url)) {
+            try {
+                Http::asForm()
+                    ->withHeaders(['User-Agent' => 'WooCommerce/9.0.0 Hookshot (WordPress/6.6.2)'])
+                    ->timeout(5)
+                    ->post($wh->delivery_url, ['webhook_id' => $wh->id]);
+            } catch (Throwable) {
+                // Non-fatal
+            }
+        }
+
         TaagerSyncLog::create([
             'action' => 'wc_webhook_registered',
             'status' => 'success',
@@ -481,15 +530,16 @@ HTML;
             'request_payload' => ['topic' => $wh->topic, 'delivery_url' => $wh->delivery_url],
         ]);
 
-        return response()->json($wh, 201);
+        return response()->json($this->formatWebhook($wh), 201);
     }
 
     public function deleteWebhook(Request $request, int $id): JsonResponse
     {
         if (!$this->authenticateWc($request)) return $this->unauthorized();
         $wh = WcWebhook::findOrFail($id);
+        $formatted = $this->formatWebhook($wh);
         $wh->delete();
-        return response()->json($wh);
+        return response()->json($formatted);
     }
 
     public function shippingZones(Request $request): JsonResponse
