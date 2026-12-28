@@ -120,21 +120,13 @@ HTML;
             $headers = [
                 'Content-Type' => 'application/json;charset=UTF-8',
                 'Accept' => 'application/json',
-                'User-Agent' => 'WooCommerce/9.0.0',
-                'Referer' => $baseUrl . '/',
+                'User-Agent' => 'WordPress/6.6.2; ' . $baseUrl,
             ];
 
             $payloads = [
                 [
                     'key_id' => (int) $key->id,
                     'user_id' => $userId,
-                    'consumer_key' => $consumerKey,
-                    'consumer_secret' => $consumerSecret,
-                    'key_permissions' => $scope,
-                ],
-                [
-                    'key_id' => (int) $key->id,
-                    'user_id' => is_numeric($userId) ? (int) $userId : $userId,
                     'consumer_key' => $consumerKey,
                     'consumer_secret' => $consumerSecret,
                     'key_permissions' => $scope,
@@ -195,6 +187,19 @@ HTML;
     {
         $ck = $request->getUser() ?: $request->query('consumer_key');
         $cs = $request->getPassword() ?: $request->query('consumer_secret');
+
+        // Fallback: manually decode Authorization: Basic header (for Apache/Hostinger)
+        if ((!$ck || !$cs)) {
+            $authHeader = $request->header('Authorization')
+                ?: $request->server('HTTP_AUTHORIZATION')
+                ?: $request->server('REDIRECT_HTTP_AUTHORIZATION');
+            if ($authHeader && str_starts_with($authHeader, 'Basic ')) {
+                $decoded = base64_decode(substr($authHeader, 6), true);
+                if ($decoded && str_contains($decoded, ':')) {
+                    [$ck, $cs] = explode(':', $decoded, 2);
+                }
+            }
+        }
 
         if (!$ck || !$cs) {
             return null;
@@ -471,5 +476,33 @@ HTML;
             'shipping_fee' => (float) $g->shipping_fee,
         ]);
         return response()->json($govs);
+    }
+
+    public function createShippingZone(Request $request): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $name = trim((string) $request->input('name', 'مصر'));
+        $gov = Governorate::firstOrCreate(
+            ['name' => $name],
+            ['shipping_fee' => 95, 'delivery_days' => '2-4 أيام عمل', 'is_active' => true]
+        );
+        return response()->json(['id' => $gov->id, 'name' => $gov->name, 'order' => $gov->id], 201);
+    }
+
+    public function fallbackWc(Request $request, string $any = ''): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+
+        TaagerSyncLog::create([
+            'action' => 'wc_bridge_request',
+            'status' => 'success',
+            'summary' => "WC {$request->method()} /wp-json/wc/v3/{$any}",
+            'request_payload' => ['method' => $request->method(), 'path' => $any, 'body' => $request->all()],
+        ]);
+
+        if ($request->isMethod('get')) {
+            return response()->json([]);
+        }
+        return response()->json(['id' => 1, 'status' => 'ok', ...$request->all()], 200);
     }
 }

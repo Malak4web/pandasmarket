@@ -34,6 +34,8 @@ Route::prefix('wp-json')->group(function () {
     Route::delete('/wc/v3/webhooks/{id}', [WooCommerceBridgeController::class, 'deleteWebhook'])->whereNumber('id');
 
     Route::get('/wc/v3/shipping/zones', [WooCommerceBridgeController::class, 'shippingZones']);
+    Route::post('/wc/v3/shipping/zones', [WooCommerceBridgeController::class, 'createShippingZone']);
+    Route::any('/wc/v3/{any}', [WooCommerceBridgeController::class, 'fallbackWc'])->where('any', '.*');
 });
 
 // Serve the Vue 3 SPA shell for storefront, product landing pages (/p/{slug}), order tracking (/track), and admin (/admin)
