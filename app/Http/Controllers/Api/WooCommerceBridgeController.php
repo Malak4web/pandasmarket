@@ -1,0 +1,414 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Category;
+use App\Models\Governorate;
+use App\Models\Order;
+use App\Models\Product;
+use App\Models\TaagerSyncLog;
+use App\Models\WcApiKey;
+use App\Models\WcWebhook;
+use App\Services\WooCommerceBridgeService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+use Throwable;
+
+class WooCommerceBridgeController extends Controller
+{
+    /**
+     * Step 1 of Taager WooCommerce Store Connect:
+     * GET /wc-auth/v1/authorize?app_name=Taager&scope=read_write&user_id=...&return_url=...&callback_url=...
+     */
+    public function authorizeForm(Request $request): Response
+    {
+        $appName = e($request->query('app_name', 'Taager'));
+        $scope = e($request->query('scope', 'read_write'));
+        $userId = e($request->query('user_id', ''));
+        $returnUrl = e($request->query('return_url', url('/admin')));
+        $callbackUrl = e($request->query('callback_url', ''));
+
+        $html = <<<HTML
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ربط متجر باندا مع {$appName}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Cairo', sans-serif; background: #f1f5f9; display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 16px; }
+        .box { background: #fff; max-width: 480px; width: 100%; border-radius: 22px; padding: 30px; box-shadow: 0 20px 50px rgba(15,23,42,0.12); text-align: center; }
+        h1 { font-size: 22px; margin: 10px 0 8px; color: #0f172a; }
+        p { color: #64748b; font-size: 14px; line-height: 1.7; }
+        ul { text-align: right; background: #f8fafc; border-radius: 14px; padding: 14px 28px; color: #334155; font-size: 13.5px; margin: 18px 0; }
+        .btn { display: block; width: 100%; padding: 14px; border: none; border-radius: 12px; font-family: inherit; font-weight: 900; font-size: 16px; cursor: pointer; margin-top: 10px; }
+        .btn-approve { background: linear-gradient(135deg, #0f766e, #16a34a); color: #fff; }
+        .btn-cancel { background: #e2e8f0; color: #334155; text-decoration: none; box-sizing: border-box; }
+    </style>
+</head>
+<body>
+    <div class="box">
+        <div style="font-size:44px;">🐼 🔗 🛍️</div>
+        <h1>طلب ربط متجر باندا مع {$appName}</h1>
+        <p>تطبيق <strong>{$appName}</strong> يطلب صلاحية <code>{$scope}</code> للربط التلقائي مع متجرك عبر بروتوكول WooCommerce Bridge المدمج في Laravel:</p>
+        <ul>
+            <li>استيراد وتحديث المنتجات والأسعار والصور تلقائياً إلى متجرك</li>
+            <li>استقبال طلبات العملاء وإرسالها لتاجر فوراً عبر Webhooks</li>
+            <li>تحديث حالات الشحن والتوصيل تلقائياً</li>
+        </ul>
+        <form method="POST" action="/wc-auth/v1/approve">
+            <input type="hidden" name="app_name" value="{$appName}">
+            <input type="hidden" name="scope" value="{$scope}">
+            <input type="hidden" name="user_id" value="{$userId}">
+            <input type="hidden" name="return_url" value="{$returnUrl}">
+            <input type="hidden" name="callback_url" value="{$callbackUrl}">
+            <button type="submit" class="btn btn-approve">✅ موافقة وربط المتجر الآن</button>
+        </form>
+        <a href="{$returnUrl}" class="btn btn-cancel">إلغاء</a>
+    </div>
+</body>
+</html>
+HTML;
+
+        return response($html, 200)->header('Content-Type', 'text/html; charset=utf-8');
+    }
+
+    /**
+     * Step 2 of Taager WooCommerce Store Connect:
+     * Generates ck_ / cs_ keys, POSTs them to Taager's callback_url, and redirects back to return_url.
+     */
+    public function approveAuth(Request $request): RedirectResponse
+    {
+        $appName = (string) $request->input('app_name', 'Taager');
+        $scope = (string) $request->input('scope', 'read_write');
+        $userId = (string) $request->input('user_id', '');
+        $returnUrl = (string) $request->input('return_url', url('/admin'));
+        $callbackUrl = (string) $request->input('callback_url', '');
+
+        $consumerKey = 'ck_' . Str::lower(Str::random(40));
+        $consumerSecret = 'cs_' . Str::lower(Str::random(40));
+
+        $key = WcApiKey::create([
+            'app_name' => $appName,
+            'external_user_id' => $userId,
+            'consumer_key' => $consumerKey,
+            'consumer_secret' => $consumerSecret,
+            'permissions' => $scope,
+            'callback_url' => $callbackUrl,
+            'return_url' => $returnUrl,
+        ]);
+
+        $callbackOk = true;
+        if ($callbackUrl !== '') {
+            try {
+                $res = Http::timeout(20)->post($callbackUrl, [
+                    'key_id' => $key->id,
+                    'user_id' => $userId,
+                    'consumer_key' => $consumerKey,
+                    'consumer_secret' => $consumerSecret,
+                    'key_permissions' => $scope,
+                ]);
+                $callbackOk = $res->successful();
+
+                TaagerSyncLog::create([
+                    'action' => 'wc_auth_callback',
+                    'status' => $callbackOk ? 'success' : 'error',
+                    'summary' => "تمت الموافقة على ربط {$appName} وإرسال مفاتيح WooCommerce -> HTTP {$res->status()}",
+                    'request_payload' => ['callback_url' => $callbackUrl, 'user_id' => $userId],
+                    'response_payload' => ['status' => $res->status(), 'body' => Str::limit($res->body(), 240)],
+                ]);
+            } catch (Throwable $e) {
+                $callbackOk = false;
+                TaagerSyncLog::create([
+                    'action' => 'wc_auth_callback',
+                    'status' => 'error',
+                    'summary' => "خطأ أثناء إرسال مفاتيح الربط إلى {$callbackUrl}",
+                    'error_message' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        $sep = str_contains($returnUrl, '?') ? '&' : '?';
+        $redirectTo = $returnUrl . $sep . http_build_query([
+            'success' => $callbackOk ? 1 : 0,
+            'user_id' => $userId,
+        ]);
+
+        return redirect()->away($redirectTo);
+    }
+
+    /**
+     * Authenticate WooCommerce REST API v3 requests (Basic Auth or query consumer_key/consumer_secret).
+     */
+    protected function authenticateWc(Request $request): ?WcApiKey
+    {
+        $ck = $request->getUser() ?: $request->query('consumer_key');
+        $cs = $request->getPassword() ?: $request->query('consumer_secret');
+
+        if (!$ck || !$cs) {
+            return null;
+        }
+
+        $key = WcApiKey::where('consumer_key', $ck)->where('consumer_secret', $cs)->first();
+        if ($key) {
+            $key->update(['last_used_at' => now()]);
+        }
+        return $key;
+    }
+
+    protected function unauthorized(): JsonResponse
+    {
+        return response()->json([
+            'code' => 'woocommerce_rest_cannot_view',
+            'message' => 'Sorry, you cannot list resources.',
+            'data' => ['status' => 401],
+        ], 401);
+    }
+
+    /**
+     * GET /wp-json/ (WordPress / WooCommerce API discovery)
+     */
+    public function discovery(): JsonResponse
+    {
+        return response()->json([
+            'name' => 'Panda Shop Egypt',
+            'description' => 'Panda Shop — Laravel Native WooCommerce Bridge for Taager Egypt',
+            'url' => url('/'),
+            'home' => url('/'),
+            'namespaces' => ['wc/v3', 'wc/v2', 'wp/v2'],
+            'authentication' => [],
+            'routes' => [
+                '/wc/v3' => ['namespace' => 'wc/v3'],
+                '/wc/v3/products' => ['namespace' => 'wc/v3'],
+                '/wc/v3/orders' => ['namespace' => 'wc/v3'],
+                '/wc/v3/webhooks' => ['namespace' => 'wc/v3'],
+            ],
+        ]);
+    }
+
+    public function systemStatus(Request $request): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+
+        return response()->json([
+            'environment' => [
+                'home_url' => url('/'),
+                'site_url' => url('/'),
+                'version' => '9.0.0',
+                'wp_version' => '6.6.0',
+                'php_version' => PHP_VERSION,
+            ],
+            'settings' => [
+                'currency' => 'EGP',
+                'currency_symbol' => 'ج.م',
+                'default_country' => 'EG',
+            ],
+        ]);
+    }
+
+    public function listProducts(Request $request, WooCommerceBridgeService $bridge): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+
+        $query = Product::with('category');
+        if ($sku = $request->query('sku')) {
+            $query->where('taager_sku', $sku);
+        }
+        if ($search = $request->query('search')) {
+            $query->where('title', 'like', "%{$search}%");
+        }
+
+        $perPage = min(100, max(1, (int) $request->query('per_page', 20)));
+        $products = $query->orderByDesc('id')->paginate($perPage);
+
+        return response()->json(
+            $products->getCollection()->map(fn ($p) => $bridge->formatProduct($p))->values()
+        )->header('X-WP-Total', (string) $products->total())
+         ->header('X-WP-TotalPages', (string) $products->lastPage());
+    }
+
+    public function getProduct(Request $request, int $id, WooCommerceBridgeService $bridge): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $product = Product::findOrFail($id);
+        return response()->json($bridge->formatProduct($product));
+    }
+
+    public function createProduct(Request $request, WooCommerceBridgeService $bridge): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $product = $bridge->upsertProductFromWcPayload($request->all());
+        return response()->json($bridge->formatProduct($product), 201);
+    }
+
+    public function updateProduct(Request $request, int $id, WooCommerceBridgeService $bridge): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $existing = Product::findOrFail($id);
+        $product = $bridge->upsertProductFromWcPayload($request->all(), $existing);
+        return response()->json($bridge->formatProduct($product));
+    }
+
+    public function deleteProduct(Request $request, int $id, WooCommerceBridgeService $bridge): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $product = Product::findOrFail($id);
+        $formatted = $bridge->formatProduct($product);
+        $product->update(['is_active' => false]);
+        return response()->json($formatted);
+    }
+
+    public function batchProducts(Request $request, WooCommerceBridgeService $bridge): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+
+        $created = [];
+        $updated = [];
+        foreach ((array) $request->input('create', []) as $row) {
+            $created[] = $bridge->formatProduct($bridge->upsertProductFromWcPayload($row));
+        }
+        foreach ((array) $request->input('update', []) as $row) {
+            $existing = !empty($row['id']) ? Product::find($row['id']) : null;
+            $updated[] = $bridge->formatProduct($bridge->upsertProductFromWcPayload($row, $existing));
+        }
+
+        return response()->json(['create' => $created, 'update' => $updated, 'delete' => []]);
+    }
+
+    public function createVariation(Request $request, int $productId): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $product = Product::findOrFail($productId);
+
+        $variants = is_array($product->variants) ? $product->variants : [];
+        $label = collect((array) $request->input('attributes', []))->pluck('option')->filter()->implode(' / ') ?: ($request->input('sku') ?: 'Variant');
+        $variants[] = [
+            'label' => $label,
+            'sku' => (string) ($request->input('sku') ?: $product->taager_sku),
+            'in_stock' => ($request->input('stock_status', 'instock') !== 'outofstock'),
+        ];
+        $product->update(['variants' => $variants]);
+
+        return response()->json([
+            'id' => count($variants),
+            'sku' => $request->input('sku', $product->taager_sku),
+            'price' => (string) ($request->input('regular_price') ?: $product->selling_price),
+            'attributes' => $request->input('attributes', []),
+        ], 201);
+    }
+
+    public function listCategories(Request $request): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $cats = Category::orderBy('sort_order')->get()->map(fn ($c) => [
+            'id' => $c->id,
+            'name' => $c->name,
+            'slug' => $c->slug,
+            'parent' => 0,
+            'count' => $c->products()->count(),
+        ]);
+        return response()->json($cats);
+    }
+
+    public function createCategory(Request $request): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $name = trim((string) $request->input('name', 'تصنيف جديد'));
+        $cat = Category::firstOrCreate(
+            ['name' => $name],
+            ['slug' => Str::slug($name) ?: ('cat-' . Str::random(6)), 'icon' => '🛍️', 'is_active' => true]
+        );
+        return response()->json(['id' => $cat->id, 'name' => $cat->name, 'slug' => $cat->slug], 201);
+    }
+
+    public function listOrders(Request $request, WooCommerceBridgeService $bridge): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $orders = Order::with('items')->orderByDesc('id')->limit(50)->get();
+        return response()->json($orders->map(fn ($o) => $bridge->formatOrder($o))->values());
+    }
+
+    public function getOrder(Request $request, int $id, WooCommerceBridgeService $bridge): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $order = Order::with('items')->findOrFail($id);
+        return response()->json($bridge->formatOrder($order));
+    }
+
+    public function updateOrder(Request $request, int $id, WooCommerceBridgeService $bridge): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $order = Order::with('items')->findOrFail($id);
+
+        if ($wcStatus = $request->input('status')) {
+            $mapped = match ($wcStatus) {
+                'completed' => 'delivered',
+                'cancelled' => 'cancelled',
+                'refunded', 'failed' => 'returned',
+                'processing' => 'confirmed',
+                default => $order->status,
+            };
+            $order->update([
+                'status' => $mapped,
+                'taager_status' => 'WC: ' . $wcStatus,
+                'taager_sync_status' => 'synced',
+            ]);
+        }
+
+        return response()->json($bridge->formatOrder($order->fresh('items')));
+    }
+
+    public function listWebhooks(Request $request): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        return response()->json(WcWebhook::all());
+    }
+
+    public function createWebhook(Request $request): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $wh = WcWebhook::create([
+            'name' => (string) $request->input('name', 'Taager Webhook'),
+            'status' => (string) $request->input('status', 'active'),
+            'topic' => (string) $request->input('topic', 'order.created'),
+            'delivery_url' => (string) $request->input('delivery_url', ''),
+            'secret' => (string) $request->input('secret', Str::random(32)),
+            'api_version' => (string) $request->input('api_version', 'wp_api_v3'),
+        ]);
+
+        TaagerSyncLog::create([
+            'action' => 'wc_webhook_registered',
+            'status' => 'success',
+            'summary' => "Taager سجّل Webhook جديد: {$wh->topic}",
+            'request_payload' => ['topic' => $wh->topic, 'delivery_url' => $wh->delivery_url],
+        ]);
+
+        return response()->json($wh, 201);
+    }
+
+    public function deleteWebhook(Request $request, int $id): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $wh = WcWebhook::findOrFail($id);
+        $wh->delete();
+        return response()->json($wh);
+    }
+
+    public function shippingZones(Request $request): JsonResponse
+    {
+        if (!$this->authenticateWc($request)) return $this->unauthorized();
+        $govs = Governorate::where('is_active', true)->get()->map(fn ($g) => [
+            'id' => $g->id,
+            'name' => $g->name,
+            'order' => $g->id,
+            'shipping_fee' => (float) $g->shipping_fee,
+        ]);
+        return response()->json($govs);
+    }
+}

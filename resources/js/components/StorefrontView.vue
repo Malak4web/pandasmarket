@@ -1,0 +1,227 @@
+<template>
+    <div class="container">
+        <!-- High-Impact Hero Banner -->
+        <section class="hero-banner">
+            <div>
+                <div class="hero-pill">🇪🇬 متجر باندا مصر — مربوط مباشرة بمخازن Taager Egypt</div>
+                <h1>تسوق أذكى منتجات مصر بأقوى عروض التوفير والشحن السريع</h1>
+                <p>
+                    كل منتج له صفحة عرض متكاملة بخصومات الكميات، والدفع عند الاستلام مع حق المعاينة الكاملة قبل الدفع، وتوصيل لباب البيت لجميع محافظات مصر.
+                </p>
+                <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                    <button class="btn btn-accent" @click="scrollToCatalog">تصفح العروض الآن 🔥</button>
+                    <button class="btn" style="background:rgba(255,255,255,0.16); color:#fff;" @click="navigate('/track')">
+                        📦 تتبع طلبك
+                    </button>
+                    <button class="btn" style="background:rgba(255,255,255,0.16); color:#fff;" @click="navigate('/admin')">
+                        🔗 لوحة الربط مع Taager
+                    </button>
+                </div>
+            </div>
+            <div class="hero-stats">
+                <div class="hero-stat-card">
+                    <strong>24-72 ساعة</strong>
+                    <span>توصيل لكل محافظات مصر</span>
+                </div>
+                <div class="hero-stat-card">
+                    <strong>100%</strong>
+                    <span>معاينة قبل الدفع</span>
+                </div>
+                <div class="hero-stat-card">
+                    <strong>وفر 20%</strong>
+                    <span>مع عروض الكميات</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Trust Strip -->
+        <section class="trust-strip">
+            <div class="trust-item">
+                <span class="trust-ico">💵</span>
+                <div>
+                    <strong>الدفع عند الاستلام</strong>
+                    <span>ادفع كاش للمندوب بعد المعاينة</span>
+                </div>
+            </div>
+            <div class="trust-item">
+                <span class="trust-ico">🚚</span>
+                <div>
+                    <strong>شحن مجاني</strong>
+                    <span>للطلبات فوق {{ formatEGP(store.storeInfo.free_shipping_threshold) }}</span>
+                </div>
+            </div>
+            <div class="trust-item">
+                <span class="trust-ico">🔄</span>
+                <div>
+                    <strong>استبدال 14 يوم</strong>
+                    <span>ضمان حقيقي ضد عيوب الصناعة</span>
+                </div>
+            </div>
+            <div class="trust-item">
+                <span class="trust-ico">🏷️</span>
+                <div>
+                    <strong>كوبون ترحيبي PANDA10</strong>
+                    <span>خصم فوري 10% على طلبك</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Category Pills -->
+        <section id="catalog-section">
+            <div class="category-pills">
+                <button
+                    class="cat-pill"
+                    :class="{ active: !store.selectedCategory }"
+                    @click="selectCategory('')"
+                >
+                    🌟 الكل ({{ allCount }})
+                </button>
+                <button
+                    v-for="cat in store.categories"
+                    :key="cat.id"
+                    class="cat-pill"
+                    :class="{ active: store.selectedCategory === cat.slug }"
+                    @click="selectCategory(cat.slug)"
+                >
+                    <span>{{ cat.icon || '🛍️' }}</span>
+                    <span>{{ cat.name }}</span>
+                    <span style="opacity:.75; font-size:12px;">({{ cat.products_count ?? 0 }})</span>
+                </button>
+            </div>
+
+            <!-- Section Head + Sort -->
+            <div class="section-head">
+                <div>
+                    <h2>{{ activeCategoryTitle }}</h2>
+                    <p style="font-size:13.5px; color:var(--muted);">
+                        اضغط على أي منتج لفتح صفحة الهبوط المخصصة بالعرض السريع والطلب في خطوة واحدة
+                    </p>
+                </div>
+                <div style="display:flex; gap:10px; align-items:center;">
+                    <select v-model="sortBy" class="form-control" style="width:auto;" @change="fetchProducts">
+                        <option value="featured">الأكثر مبيعاً</option>
+                        <option value="newest">الأحدث</option>
+                        <option value="price_asc">السعر: من الأقل للأعلى</option>
+                        <option value="price_desc">السعر: من الأعلى للأقل</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Products Grid -->
+            <div v-if="loadingList" class="card" style="text-align:center; padding:48px;">
+                جاري تحميل المنتجات...
+            </div>
+
+            <div v-else-if="products.length === 0" class="card" style="text-align:center; padding:48px;">
+                <p style="font-size:18px; font-weight:800; margin-bottom:8px;">لم نجد منتجات مطابقة لبحثك</p>
+                <button class="btn btn-primary" @click="resetFilters">عرض كل المنتجات</button>
+            </div>
+
+            <div v-else class="products-grid">
+                <article v-for="p in products" :key="p.id" class="product-card">
+                    <div class="product-media" @click="navigate('/p/' + p.slug)">
+                        <img :src="p.primary_image" :alt="p.title" loading="lazy" />
+                        <span v-if="p.badge" class="badge-float">{{ p.badge }}</span>
+                        <span v-if="discountPct(p) > 0" class="discount-float">-{{ discountPct(p) }}%</span>
+                    </div>
+                    <div class="product-body">
+                        <div class="product-cat">{{ p.category?.icon }} {{ p.category?.name }}</div>
+                        <h3 class="product-title" @click="navigate('/p/' + p.slug)">{{ p.title }}</h3>
+
+                        <div style="font-size:12px; color:#dc2626; font-weight:700; margin-bottom:6px;" v-if="p.stock <= 25">
+                            🔥 متبقي {{ p.stock }} قطعة فقط في المخزون
+                        </div>
+
+                        <div class="product-price-row">
+                            <span class="price-now">{{ formatEGP(p.selling_price) }}</span>
+                            <span v-if="p.compare_at_price > p.selling_price" class="price-old">
+                                {{ formatEGP(p.compare_at_price) }}
+                            </span>
+                        </div>
+
+                        <div class="card-actions">
+                            <button class="btn btn-primary btn-sm" @click="navigate('/p/' + p.slug)">
+                                اطلب الآن ⚡
+                            </button>
+                            <button
+                                class="btn btn-soft btn-sm"
+                                title="إضافة سريعة للسلة"
+                                @click="quickAdd(p)"
+                            >
+                                🛒+
+                            </button>
+                        </div>
+                    </div>
+                </article>
+            </div>
+        </section>
+    </div>
+</template>
+
+<script setup>
+import { ref, computed, watch, onMounted } from 'vue';
+import { store, navigate, addToCart, apiRequest, formatEGP } from '../store';
+
+const products = ref([]);
+const loadingList = ref(false);
+const sortBy = ref('featured');
+
+const allCount = computed(() => store.categories.reduce((sum, c) => sum + (c.products_count || 0), 0));
+
+const activeCategoryTitle = computed(() => {
+    if (store.searchQuery.trim()) return `نتائج البحث عن "${store.searchQuery.trim()}"`;
+    const found = store.categories.find(c => c.slug === store.selectedCategory);
+    return found ? `${found.icon || ''} ${found.name}` : '🔥 أحدث العروض والمنتجات الأكثر مبيعاً';
+});
+
+function discountPct(p) {
+    if (!p.compare_at_price || p.compare_at_price <= p.selling_price) return 0;
+    return Math.round(((p.compare_at_price - p.selling_price) / p.compare_at_price) * 100);
+}
+
+async function fetchProducts() {
+    loadingList.value = true;
+    try {
+        const params = new URLSearchParams();
+        if (store.selectedCategory) params.set('category', store.selectedCategory);
+        if (store.searchQuery.trim()) params.set('q', store.searchQuery.trim());
+        params.set('sort', sortBy.value);
+        const res = await apiRequest('/api/products?' + params.toString());
+        products.value = res.products || [];
+    } catch {
+        products.value = store.featuredProducts;
+    } finally {
+        loadingList.value = false;
+    }
+}
+
+function selectCategory(slug) {
+    store.selectedCategory = slug;
+    fetchProducts();
+}
+
+function resetFilters() {
+    store.selectedCategory = '';
+    store.searchQuery = '';
+    sortBy.value = 'featured';
+    fetchProducts();
+}
+
+function quickAdd(p) {
+    const firstVariant = Array.isArray(p.variants) && p.variants.length ? p.variants[0].label : null;
+    addToCart(p, 1, firstVariant);
+    store.cartOpen = true;
+}
+
+function scrollToCatalog() {
+    document.getElementById('catalog-section')?.scrollIntoView({ behavior: 'smooth' });
+}
+
+let searchTimer = null;
+watch(() => store.searchQuery, () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(fetchProducts, 260);
+});
+
+onMounted(fetchProducts);
+</script>
