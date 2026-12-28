@@ -11,8 +11,10 @@ use App\Models\TaagerSyncLog;
 use App\Models\WcApiKey;
 use App\Models\WcWebhook;
 use App\Services\TaagerService;
+use App\Services\WooCommerceBridgeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class AdminTaagerController extends Controller
 {
@@ -25,6 +27,11 @@ class AdminTaagerController extends Controller
         $totalProfit = (float) Order::whereNotIn('status', ['cancelled', 'returned'])->sum('total_profit');
         $syncedOrders = Order::where('taager_sync_status', 'synced')->count();
         $upsellCount = Order::where('upsell_accepted', true)->count();
+
+        $base = preg_replace('#/public(?=/|$)#', '', rtrim(url('/'), '/'));
+        if (empty($settings->cron_secret)) {
+            $settings->update(['cron_secret' => 'cron_' . Str::random(36)]);
+        }
 
         return response()->json([
             'kpis' => [
@@ -47,22 +54,33 @@ class AdminTaagerController extends Controller
                 'min_profit_egp' => $settings->min_profit_egp,
                 'free_shipping_threshold' => (float) $settings->free_shipping_threshold,
                 'auto_push_orders' => (bool) $settings->auto_push_orders,
+                'daily_sync_enabled' => (bool) $settings->daily_sync_enabled,
+                'daily_sync_time' => $settings->daily_sync_time ?: '03:00',
                 'webhook_secret' => $settings->webhook_secret,
-                'webhook_url' => url('/api/webhooks/taager'),
+                'webhook_url' => $base . '/api/webhooks/taager',
+                'cron_url' => $base . '/api/cron/taager-daily-sync?secret=' . $settings->cron_secret,
                 'last_sync_at' => $settings->last_sync_at?->toDateTimeString(),
                 'last_sync_status' => $settings->last_sync_status,
             ],
             'wc_bridge' => [
-                'store_url' => url('/'),
-                'auth_url' => url('/wc-auth/v1/authorize'),
-                'wp_json_url' => url('/wp-json/wc/v3'),
+                'store_url' => $base,
+                'auth_url' => $base . '/wc-auth/v1/authorize',
+                'wp_json_url' => $base . '/wp-json/wc/v3',
                 'connected' => WcApiKey::count() > 0,
-                'keys' => WcApiKey::orderByDesc('id')->get(['id', 'app_name', 'external_user_id', 'consumer_key', 'permissions', 'last_used_at', 'created_at']),
-                'webhooks' => WcWebhook::orderByDesc('id')->get(),
+                'keys' => WcApiKey::orderByDesc('id')->get()->map(fn ($k) => [
+                    'id' => $k->id,
+                    'app_name' => $k->app_name,
+                    'external_user_id' => $k->external_user_id,
+                    'consumer_key' => substr($k->consumer_key, 0, 7) . '••••••' . substr($k->consumer_key, -4),
+                    'permissions' => $k->permissions,
+                    'last_used_at' => $k->last_used_at,
+                    'created_at' => $k->created_at,
+                ]),
+                'webhooks' => WcWebhook::orderByDesc('id')->get(['id', 'name', 'status', 'topic', 'delivery_url', 'created_at']),
             ],
             'orders' => Order::with('items')->orderByDesc('id')->limit(30)->get(),
-            'products' => Product::with('category:id,name,icon')->orderByDesc('id')->limit(40)->get(),
-            'categories' => Category::orderBy('sort_order')->get(),
+            'products' => Product::with('category:id,name,icon')->orderByDesc('id')->limit(100)->get(),
+            'categories' => Category::orderBy('sort_order')->limit(50)->get(),
             'sync_logs' => TaagerSyncLog::orderByDesc('id')->limit(25)->get(),
         ]);
     }
@@ -140,6 +158,83 @@ class AdminTaagerController extends Controller
         );
 
         return response()->json($res, $res['ok'] ? 200 : 422);
+    }
+
+    public function syncAllProducts(Request $request, TaagerService $taager): JsonResponse
+    {
+        $maxPages = min(30, max(1, (int) $request->input('max_pages', 15)));
+        $totalSynced = 0;
+
+        $taager->syncCategories();
+        $taager->syncProvinces();
+
+        for ($page = 1; $page <= $maxPages; $page++) {
+            $res = $taager->syncProducts(null, $page, 50);
+            if (!($res['ok'] ?? false)) {
+                return response()->json([
+                    'ok' => $totalSynced > 0,
+                    'synced' => $totalSynced,
+                    'message' => $totalSynced > 0
+                        ? "تمت مزامنة {$totalSynced} منتج ثم توقف عند صفحة {$page}: " . ($res['message'] ?? '')
+                        : ($res['message'] ?? 'فشل السحب'),
+                ], $totalSynced > 0 ? 200 : 422);
+            }
+            $count = (int) ($res['synced'] ?? 0);
+            $totalSynced += $count;
+            if ($count < 50) {
+                break;
+            }
+        }
+
+        return response()->json([
+            'ok' => true,
+            'synced' => $totalSynced,
+            'message' => "تمت المزامنة الكاملة بنجاح! إجمالي المنتجات المسحوبة/المحدثة: {$totalSynced} منتج.",
+        ]);
+    }
+
+    public function cronDailySync(Request $request, TaagerService $taager): JsonResponse
+    {
+        $settings = TaagerSetting::current();
+        $provided = (string) ($request->header('X-Cron-Secret') ?? $request->query('secret', ''));
+
+        if (empty($settings->cron_secret) || $provided === '' || !hash_equals($settings->cron_secret, $provided)) {
+            return response()->json(['ok' => false, 'message' => 'Forbidden'], 403);
+        }
+
+        if (!$settings->daily_sync_enabled) {
+            return response()->json(['ok' => true, 'message' => 'Daily sync is disabled.']);
+        }
+
+        $totalSynced = 0;
+        if ($taager->hasCredentials()) {
+            $taager->syncCategories();
+            $taager->syncProvinces();
+            for ($page = 1; $page <= 20; $page++) {
+                $res = $taager->syncProducts(null, $page, 50);
+                if (!($res['ok'] ?? false)) {
+                    break;
+                }
+                $count = (int) ($res['synced'] ?? 0);
+                $totalSynced += $count;
+                if ($count < 50) {
+                    break;
+                }
+            }
+        }
+
+        TaagerSyncLog::create([
+            'action' => 'cron_daily_sync',
+            'status' => 'success',
+            'summary' => "المزامنة اليومية التلقائية اكتملت ({$totalSynced} منتج محدث)",
+            'response_payload' => ['synced' => $totalSynced, 'has_api_creds' => $taager->hasCredentials()],
+        ]);
+
+        return response()->json([
+            'ok' => true,
+            'synced' => $totalSynced,
+            'ran_at' => now()->toDateTimeString(),
+        ]);
     }
 
     public function pushOrder(Order $order, TaagerService $taager): JsonResponse

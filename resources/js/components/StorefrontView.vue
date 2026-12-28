@@ -13,9 +13,6 @@
                     <button class="btn" style="background:rgba(255,255,255,0.16); color:#fff;" @click="navigate('/track')">
                         📦 تتبع طلبك
                     </button>
-                    <button class="btn" style="background:rgba(255,255,255,0.16); color:#fff;" @click="navigate('/admin')">
-                        🔗 لوحة الربط مع Taager
-                    </button>
                 </div>
             </div>
             <div class="hero-stats">

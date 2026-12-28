@@ -277,9 +277,18 @@ class OrderController extends Controller
             }
         }
 
+        $masked = $orders->fresh(['items'])->map(function ($o) {
+            $arr = $o->toArray();
+            $arr['customer_phone'] = substr($o->customer_phone, 0, 3) . '••••' . substr($o->customer_phone, -3);
+            $arr['customer_alt_phone'] = null;
+            $arr['address'] = mb_substr($o->address, 0, 18) . '...';
+            unset($arr['taager_response'], $arr['total_profit']);
+            return $arr;
+        });
+
         return response()->json([
             'ok' => true,
-            'orders' => $orders->fresh(['items']),
+            'orders' => $masked,
         ]);
     }
 

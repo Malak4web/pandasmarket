@@ -8,6 +8,7 @@ use App\Models\Governorate;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\TaagerSyncLog;
+use App\Models\User;
 use App\Models\WcApiKey;
 use App\Models\WcWebhook;
 use App\Services\WooCommerceBridgeService;
@@ -15,6 +16,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Throwable;
@@ -32,6 +35,11 @@ class WooCommerceBridgeController extends Controller
         $userId = e($request->query('user_id', ''));
         $returnUrl = e($request->query('return_url', url('/admin')));
         $callbackUrl = e($request->query('callback_url', ''));
+
+        $isAdminLoggedIn = Auth::check() && Auth::user()?->is_admin;
+        $authFieldsHtml = $isAdminLoggedIn
+            ? '<p style="color:#16a34a;font-weight:800;font-size:13px;">🔒 مسجل الدخول كأدمن (' . e(Auth::user()->email) . ')</p>'
+            : '<div style="text-align:right;margin:14px 0;"><label style="font-size:13px;font-weight:800;">بريد الأدمن</label><input name="admin_email" type="email" required style="width:100%;padding:10px;border:1.5px solid #cbd5e1;border-radius:10px;margin:4px 0 10px;box-sizing:border-box;"><label style="font-size:13px;font-weight:800;">كلمة مرور الأدمن</label><input name="admin_password" type="password" required style="width:100%;padding:10px;border:1.5px solid #cbd5e1;border-radius:10px;margin-top:4px;box-sizing:border-box;"></div>';
 
         $html = <<<HTML
 <!DOCTYPE html>
@@ -56,7 +64,7 @@ class WooCommerceBridgeController extends Controller
     <div class="box">
         <div style="font-size:44px;">🐼 🔗 🛍️</div>
         <h1>طلب ربط متجر باندا مع {$appName}</h1>
-        <p>تطبيق <strong>{$appName}</strong> يطلب صلاحية <code>{$scope}</code> للربط التلقائي مع متجرك عبر بروتوكول WooCommerce Bridge المدمج في Laravel:</p>
+        <p>تطبيق <strong>{$appName}</strong> يطلب صلاحية <code>{$scope}</code> للربط التلقائي مع متجرك:</p>
         <ul>
             <li>استيراد وتحديث المنتجات والأسعار والصور تلقائياً إلى متجرك</li>
             <li>استقبال طلبات العملاء وإرسالها لتاجر فوراً عبر Webhooks</li>
@@ -68,6 +76,7 @@ class WooCommerceBridgeController extends Controller
             <input type="hidden" name="user_id" value="{$userId}">
             <input type="hidden" name="return_url" value="{$returnUrl}">
             <input type="hidden" name="callback_url" value="{$callbackUrl}">
+            {$authFieldsHtml}
             <button type="submit" class="btn btn-approve">✅ موافقة وربط المتجر الآن</button>
         </form>
         <a href="{$returnUrl}" class="btn btn-cancel">إلغاء</a>
@@ -92,8 +101,18 @@ HTML;
      * Step 2 of Taager WooCommerce Store Connect:
      * Generates exact WooCommerce hex ck_ / cs_ keys, POSTs them to Taager's callback_url, and redirects back.
      */
-    public function approveAuth(Request $request): RedirectResponse
+    public function approveAuth(Request $request): RedirectResponse|Response
     {
+        // Security: Require authenticated admin session OR valid admin credentials
+        if (!Auth::check() || !Auth::user()?->is_admin) {
+            $email = strtolower(trim((string) $request->input('admin_email', '')));
+            $pass = (string) $request->input('admin_password', '');
+            $admin = User::where('email', $email)->where('is_admin', true)->first();
+            if (!$admin || !Hash::check($pass, $admin->password)) {
+                return response('<h2 style="font-family:sans-serif;text-align:center;margin-top:60px;color:#dc2626;">⛔ غير مصرح — بيانات الأدمن غير صحيحة</h2>', 403);
+            }
+            Auth::login($admin);
+        }
         $appName = (string) $request->input('app_name', 'Taager');
         $scope = (string) $request->input('scope', 'read_write');
         $userId = (string) $request->input('user_id', '');
@@ -223,12 +242,8 @@ HTML;
             'summary' => ($key ? 'AUTH_OK ' : 'AUTH_FAIL ') . $request->method() . ' ' . $request->path(),
             'request_payload' => [
                 'method' => $request->method(),
-                'url' => $request->fullUrl(),
-                'has_auth_header' => !empty($request->header('Authorization')),
-                'auth_prefix' => substr((string) $request->header('Authorization'), 0, 12),
-                'query_keys' => array_keys($request->query()),
+                'path' => $request->path(),
                 'user_agent' => $request->userAgent(),
-                'body' => $request->all(),
             ],
         ]);
 

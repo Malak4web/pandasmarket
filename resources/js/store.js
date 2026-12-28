@@ -27,7 +27,19 @@ export const store = reactive({
     cart: loadCart(),
     cartOpen: false,
     toasts: [],
+    adminToken: localStorage.getItem('panda_admin_token_v1') || '',
+    adminUser: null,
 });
+
+export function setAdminToken(token, user = null) {
+    store.adminToken = token || '';
+    store.adminUser = user;
+    if (token) {
+        localStorage.setItem('panda_admin_token_v1', token);
+    } else {
+        localStorage.removeItem('panda_admin_token_v1');
+    }
+}
 
 export function parseRoute(pathname) {
     const clean = pathname.replace(/\/+$/, '') || '/';
@@ -110,16 +122,24 @@ export const cartCount = computed(() => store.cart.reduce((s, i) => s + i.quanti
 export const cartSubtotal = computed(() => store.cart.reduce((s, i) => s + i.unit_price * i.quantity, 0));
 
 export async function apiRequest(url, options = {}) {
+    const extraHeaders = { ...(options.headers || {}) };
+    if (url.startsWith('/api/admin') && store.adminToken) {
+        extraHeaders['Authorization'] = `Bearer ${store.adminToken}`;
+    }
+
     const res = await fetch(url, {
         headers: {
             'Accept': 'application/json',
             'Content-Type': 'application/json',
-            ...(options.headers || {}),
+            ...extraHeaders,
         },
         ...options,
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+        if (res.status === 401 && url.startsWith('/api/admin') && !url.endsWith('/login')) {
+            setAdminToken('');
+        }
         const firstErr = data.errors ? Object.values(data.errors)[0]?.[0] : null;
         throw new Error(firstErr || data.message || `HTTP ${res.status}`);
     }

@@ -18,6 +18,9 @@ class TaagerSetting extends Model
         'free_shipping_threshold',
         'auto_push_orders',
         'webhook_secret',
+        'cron_secret',
+        'daily_sync_enabled',
+        'daily_sync_time',
         'last_sync_at',
         'last_sync_status',
     ];
@@ -25,6 +28,7 @@ class TaagerSetting extends Model
     protected $casts = [
         'free_shipping_threshold' => 'float',
         'auto_push_orders' => 'boolean',
+        'daily_sync_enabled' => 'boolean',
         'last_sync_at' => 'datetime',
     ];
 

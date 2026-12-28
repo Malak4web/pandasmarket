@@ -27,7 +27,6 @@
 
                 <div class="header-actions">
                     <button class="btn btn-soft btn-sm" @click="navigate('/track')">📦 تتبع طلبك</button>
-                    <button class="btn btn-outline btn-sm" @click="navigate('/admin')">⚙️ الإدارة / Taager</button>
                     <button class="cart-btn" @click="store.cartOpen = true">
                         <span>🛒</span>
                         <span>السلة</span>
@@ -55,7 +54,6 @@
                 <div style="display:flex; gap:12px; font-size:13px;">
                     <a href="#" @click.prevent="goHome">الرئيسية</a>
                     <a href="#" @click.prevent="navigate('/track')">تتبع الطلب</a>
-                    <a href="#" @click.prevent="navigate('/admin')">لوحة الربط مع تاجر</a>
                 </div>
             </div>
         </footer>

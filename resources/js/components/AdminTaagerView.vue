@@ -1,5 +1,30 @@
 <template>
     <div class="container" style="padding:24px 18px 60px;">
+        <!-- Admin Login Gate -->
+        <div v-if="!store.adminToken" style="max-width:440px; margin:40px auto;">
+            <div class="card" style="padding:30px;">
+                <div style="text-align:center; margin-bottom:20px;">
+                    <div style="font-size:44px; margin-bottom:6px;">🔐</div>
+                    <h1 style="font-size:22px; font-weight:900;">تسجيل دخول لوحة الإدارة</h1>
+                    <p style="font-size:13px; color:var(--muted);">هذه الصفحة محمية بالكامل ومخصصة لمدير متجر باندا فقط</p>
+                </div>
+                <form @submit.prevent="submitAdminLogin">
+                    <div class="form-group">
+                        <label>البريد الإلكتروني</label>
+                        <input v-model="adminLoginForm.email" type="email" class="form-control" placeholder="amrsleeem1@gmail.com" required />
+                    </div>
+                    <div class="form-group">
+                        <label>كلمة المرور</label>
+                        <input v-model="adminLoginForm.password" type="password" class="form-control" placeholder="••••••••" required />
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block" :disabled="loggingIn" style="margin-top:8px;">
+                        {{ loggingIn ? 'جاري التحقق...' : 'دخول آمن 🔒' }}
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <template v-else>
         <div class="section-head">
             <div>
                 <h1 style="font-size:26px; font-weight:900;">🔗 لوحة التحكم والربط الكامل مع Taager مصر (EGY)</h1>
@@ -7,9 +32,11 @@
                     إدارة المزامنة الحية للمنتجات والتصنيفات والمحافظات وإرسال الطلبات تلقائياً إلى Taager API
                 </p>
             </div>
-            <div style="display:flex; gap:8px;">
-                <button class="btn btn-soft" @click="loadDashboard">🔄 تحديث البيانات</button>
-                <button class="btn btn-primary" @click="navigate('/')">🛍️ عرض المتجر</button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-soft" @click="loadDashboard">🔄 تحديث</button>
+                <button class="btn btn-outline" @click="showPassModal = true">🔑 تغيير الباسورد</button>
+                <button class="btn btn-soft" style="color:var(--danger);" @click="logoutAdmin">🚪 خروج</button>
+                <button class="btn btn-primary" @click="navigate('/')">🛍️ المتجر</button>
             </div>
         </div>
 
@@ -85,6 +112,23 @@
                     <div v-for="wh in wcBridge.webhooks" :key="wh.id" style="font-size:12px; background:#fff; padding:8px 10px; border-radius:8px; border:1px solid var(--border); margin-top:6px;">
                         ✅ <code>{{ wh.topic }}</code> → <span style="direction:ltr;">{{ wh.delivery_url }}</span>
                     </div>
+                </div>
+            </div>
+
+            <!-- Automatic Daily Sync (Cron Job) Card -->
+            <div class="card" style="border:1.5px solid #0284c7; background:#f0f9ff;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                    <div>
+                        <h3 style="font-size:17px; font-weight:900; color:#0369a1;">⏰ السحب التلقائي اليومي لمنتجات تاجر (Daily Auto-Sync)</h3>
+                        <p style="font-size:13px; color:#334155;">يعمل تلقائياً يومياً الساعة 3:00 صباحاً بتوقيت القاهرة عبر Laravel Scheduler أو Hostinger Cron Job</p>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="runAction('/api/admin/taager/sync/all')">
+                        🚀 سحب كل المنتجات الآن
+                    </button>
+                </div>
+                <div style="background:#0f172a; color:#e2e8f0; padding:10px 12px; border-radius:10px; font-size:12px; direction:ltr; text-align:left; word-break:break-all;">
+                    <div><strong>Hostinger Cron URL (Daily):</strong> {{ settings.cron_url }}</div>
+                    <div style="margin-top:4px;"><strong>Laravel Scheduler Command:</strong> * * * * * php artisan schedule:run &gt;&gt; /dev/null 2&gt;&amp;1</div>
                 </div>
             </div>
 
@@ -309,15 +353,40 @@
                 </table>
             </div>
         </div>
+        <!-- Change Password Modal -->
+        <div v-if="showPassModal" class="modal-center" @click.self="showPassModal = false">
+            <div class="modal-card" style="max-width:420px;">
+                <h3 style="font-size:19px; font-weight:900; margin-bottom:14px;">🔑 تغيير كلمة مرور الأدمن</h3>
+                <form @submit.prevent="submitChangePassword">
+                    <div class="form-group">
+                        <label>كلمة المرور الحالية</label>
+                        <input v-model="passForm.current_password" type="password" class="form-control" required />
+                    </div>
+                    <div class="form-group">
+                        <label>كلمة المرور الجديدة (8 أحرف على الأقل)</label>
+                        <input v-model="passForm.new_password" type="password" class="form-control" minlength="8" required />
+                    </div>
+                    <div style="display:flex; gap:8px;">
+                        <button type="submit" class="btn btn-primary btn-block">حفظ</button>
+                        <button type="button" class="btn btn-soft btn-block" @click="showPassModal = false">إلغاء</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        </template>
     </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue';
-import { apiRequest, notify, navigate, bootstrapShop, formatEGP } from '../store';
+import { store, setAdminToken, apiRequest, notify, navigate, bootstrapShop, formatEGP } from '../store';
 
 const tab = ref('taager');
 const busy = ref(false);
+const loggingIn = ref(false);
+const showPassModal = ref(false);
+const adminLoginForm = ref({ email: 'amrsleeem1@gmail.com', password: '' });
+const passForm = ref({ current_password: '', new_password: '' });
 const kpis = ref({ total_orders: 0, total_revenue: 0, total_profit: 0, synced_orders: 0, upsell_rate: 0 });
 const settings = ref({});
 const wcBridge = ref({ store_url: '', auth_url: '', wp_json_url: '', connected: false, keys: [], webhooks: [] });
@@ -451,5 +520,49 @@ async function saveProductPrice(product) {
     }
 }
 
-onMounted(loadDashboard);
+async function submitAdminLogin() {
+    loggingIn.value = true;
+    try {
+        const res = await apiRequest('/api/admin/login', {
+            method: 'POST',
+            body: JSON.stringify(adminLoginForm.value),
+        });
+        setAdminToken(res.token, res.admin);
+        adminLoginForm.value.password = '';
+        notify(res.message, 'success');
+        await loadDashboard();
+    } catch (e) {
+        notify(e.message, 'error');
+    } finally {
+        loggingIn.value = false;
+    }
+}
+
+async function logoutAdmin() {
+    try {
+        await apiRequest('/api/admin/logout', { method: 'POST' });
+    } catch {}
+    setAdminToken('');
+    notify('تم تسجيل الخروج بنجاح', 'info');
+}
+
+async function submitChangePassword() {
+    try {
+        const res = await apiRequest('/api/admin/change-password', {
+            method: 'POST',
+            body: JSON.stringify(passForm.value),
+        });
+        notify(res.message, 'success');
+        passForm.value = { current_password: '', new_password: '' };
+        showPassModal.value = false;
+    } catch (e) {
+        notify(e.message, 'error');
+    }
+}
+
+onMounted(() => {
+    if (store.adminToken) {
+        loadDashboard();
+    }
+});
 </script>
