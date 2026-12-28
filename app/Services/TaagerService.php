@@ -653,6 +653,174 @@ class TaagerService
     }
 
     /**
+     * Public wrapper: import an exact array of Taager Egypt categories (preserving parent_id hierarchy).
+     */
+    public function importCategoriesFromArray(array $list, bool $pruneNonTaager = true): array
+    {
+        $iconMap = [
+            '1' => '⚡',
+            '2' => '👕',
+            '3' => '🎮',
+            '4' => '✨',
+            '5' => '🏠',
+            '11' => '📦',
+        ];
+
+        $syncedTaagerIds = [];
+        $parentMap = [];
+
+        foreach ($list as $idx => $row) {
+            $taagerId = (string) ($row['id'] ?? $row['taager_id'] ?? '');
+            $country = (string) ($row['country'] ?? 'EGY');
+            $active = (bool) ($row['active'] ?? true);
+
+            if ($taagerId === '' || $taagerId === '838' || !$active || ($country !== '' && strtoupper($country) !== 'EGY')) {
+                continue;
+            }
+
+            $nameObj = $row['name'] ?? null;
+            $name = is_array($nameObj)
+                ? trim((string) ($nameObj['ar'] ?? $nameObj['en'] ?? ''))
+                : trim((string) ($row['arabicName'] ?? $row['name'] ?? $row['title'] ?? ''));
+
+            if ($name === '' || str_contains($name, 'اختبار')) {
+                continue;
+            }
+
+            $ancestors = is_array($row['ancestorCategoryIds'] ?? null) ? $row['ancestorCategoryIds'] : [];
+            $directParentTaagerId = isset($row['parentId']) && $row['parentId'] !== '' && $row['parentId'] !== null
+                ? (string) $row['parentId']
+                : (count($ancestors) > 0 ? (string) end($ancestors) : null);
+
+            if ($directParentTaagerId === '838') {
+                continue;
+            }
+
+            $rootId = count($ancestors) > 0 ? (string) $ancestors[0] : ($directParentTaagerId ?: $taagerId);
+            $icon = $iconMap[$rootId] ?? '🛍️';
+            $sortOrder = (int) ($row['sortOrder'] ?? ($idx + 1));
+
+            $existing = Category::where('taager_id', $taagerId)->first();
+            if ($existing) {
+                $existing->update([
+                    'name' => $name,
+                    'taager_parent_id' => $directParentTaagerId,
+                    'icon' => $icon,
+                    'sort_order' => $sortOrder,
+                    'is_active' => true,
+                ]);
+            } else {
+                Category::create([
+                    'taager_id' => $taagerId,
+                    'taager_parent_id' => $directParentTaagerId,
+                    'name' => $name,
+                    'slug' => $this->uniqueCatSlug($name, $taagerId),
+                    'icon' => $icon,
+                    'sort_order' => $sortOrder,
+                    'is_active' => true,
+                ]);
+            }
+
+            $syncedTaagerIds[] = $taagerId;
+            if ($directParentTaagerId) {
+                $parentMap[$taagerId] = $directParentTaagerId;
+            }
+        }
+
+        $idLookup = Category::whereIn('taager_id', $syncedTaagerIds)->pluck('id', 'taager_id')->all();
+        foreach ($syncedTaagerIds as $tId) {
+            $parentTaagerId = $parentMap[$tId] ?? null;
+            $parentLocalId = $parentTaagerId ? ($idLookup[$parentTaagerId] ?? null) : null;
+            Category::where('taager_id', $tId)->update(['parent_id' => $parentLocalId]);
+        }
+
+        if ($pruneNonTaager && count($syncedTaagerIds) > 0) {
+            Category::whereNull('taager_id')
+                ->orWhereNotIn('taager_id', $syncedTaagerIds)
+                ->update(['is_active' => false]);
+        }
+
+        $synced = count($syncedTaagerIds);
+        $this->log('bulk_import_categories', 'success', "تم استيراد ومطابقة {$synced} تصنيف مصري من تاجر بالضبط");
+
+        return ['ok' => true, 'synced' => $synced];
+    }
+
+    /**
+     * Public wrapper: import a batch of exact Taager Egypt products/variants.
+     */
+    public function importProductsFromArray(array $items, ?string $defaultCategoryTaagerId = null): array
+    {
+        $grouped = [];
+        foreach ($items as $v) {
+            $pid = (string) ($v['productId'] ?? $v['id'] ?? '');
+            if ($pid === '') continue;
+            $catId = (string) ($v['categoryId'] ?? $defaultCategoryTaagerId ?? '');
+            if (!isset($grouped[$pid])) {
+                $grouped[$pid] = ['primary' => $v, 'variants' => [], 'catId' => $catId];
+            } else {
+                if (!empty($v['isPrimary'])) {
+                    $grouped[$pid]['primary'] = $v;
+                }
+                if ($catId !== '') {
+                    $grouped[$pid]['catId'] = $catId;
+                }
+            }
+            $grouped[$pid]['variants'][] = $v;
+        }
+
+        $synced = 0;
+        $productIds = [];
+        foreach ($grouped as $pid => $entry) {
+            $p = $this->upsertFromTaagerVariantGroup($pid, $entry['primary'], $entry['variants'], $entry['catId'] ?: null);
+            if ($p) {
+                $synced++;
+                $productIds[] = $pid;
+            }
+        }
+
+        return ['ok' => true, 'synced' => $synced, 'taager_product_ids' => $productIds];
+    }
+
+    /**
+     * Finalize exact sync: deactivate non-Taager demo products & wire missing cross-sells.
+     */
+    public function finalizeExactCatalog(?array $keepTaagerProductIds = null): array
+    {
+        $deactivated = 0;
+        if (is_array($keepTaagerProductIds) && count($keepTaagerProductIds) > 0) {
+            $deactivated = Product::where(function ($q) use ($keepTaagerProductIds) {
+                $q->whereNull('taager_product_id')
+                    ->orWhereNotIn('taager_product_id', $keepTaagerProductIds);
+            })->update(['is_active' => false]);
+        } else {
+            // Remove demo products (images from unsplash or missing taager_product_id)
+            $deactivated = Product::whereNull('taager_product_id')
+                ->orWhere('primary_image', 'like', '%unsplash.com%')
+                ->update(['is_active' => false]);
+        }
+
+        $this->wireMissingCrossSells();
+
+        $activeProducts = Product::where('is_active', true)->count();
+        $activeCategories = Category::where('is_active', true)->count();
+
+        $this->settings->update([
+            'last_sync_at' => now(),
+            'last_sync_status' => "exact_sync_{$activeProducts}_products",
+        ]);
+
+        $this->log('finalize_exact_sync', 'success', "اكتملت المطابقة الشاملة: {$activeProducts} منتج نشط و {$activeCategories} تصنيف نشط (تم إزالة {$deactivated} منتج قديم/تجريبي)");
+
+        return [
+            'ok' => true,
+            'active_products' => $activeProducts,
+            'active_categories' => $activeCategories,
+            'deactivated' => $deactivated,
+        ];
+    }
+
+    /**
      * Upsert a single Taager Egypt product from its grouped /api/products/variants items.
      */
     protected function upsertFromTaagerVariantGroup(string $productId, array $primary, array $variantsRaw, ?string $categoryTaagerId): ?Product

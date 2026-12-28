@@ -166,6 +166,31 @@ class AdminTaagerController extends Controller
         return response()->json($res, ($res['ok'] ?? false) ? 200 : 422);
     }
 
+    public function bulkImportCategories(Request $request, TaagerService $taager): JsonResponse
+    {
+        $categories = (array) $request->input('categories', []);
+        $prune = $request->boolean('prune', true);
+        $res = $taager->importCategoriesFromArray($categories, $prune);
+        return response()->json($res, 200);
+    }
+
+    public function bulkImportProducts(Request $request, TaagerService $taager): JsonResponse
+    {
+        $products = (array) $request->input('products', []);
+        $catId = $request->input('category_taager_id') ? (string) $request->input('category_taager_id') : null;
+        $res = $taager->importProductsFromArray($products, $catId);
+        return response()->json($res, 200);
+    }
+
+    public function finalizeExactSync(Request $request, TaagerService $taager): JsonResponse
+    {
+        $keepIds = $request->has('keep_taager_product_ids')
+            ? array_map('strval', (array) $request->input('keep_taager_product_ids', []))
+            : null;
+        $res = $taager->finalizeExactCatalog($keepIds);
+        return response()->json($res, 200);
+    }
+
     public function cronDailySync(Request $request, TaagerService $taager): JsonResponse
     {
         $settings = TaagerSetting::current();

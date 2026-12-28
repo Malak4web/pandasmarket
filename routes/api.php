@@ -39,6 +39,9 @@ Route::prefix('admin')->middleware('admin.auth')->group(function () {
     Route::post('/taager/sync/provinces', [AdminTaagerController::class, 'syncProvinces']);
     Route::post('/taager/sync/products', [AdminTaagerController::class, 'syncProducts']);
     Route::post('/taager/sync/all', [AdminTaagerController::class, 'syncAllProducts']);
+    Route::post('/taager/bulk-import-categories', [AdminTaagerController::class, 'bulkImportCategories']);
+    Route::post('/taager/bulk-import-products', [AdminTaagerController::class, 'bulkImportProducts']);
+    Route::post('/taager/finalize-exact-sync', [AdminTaagerController::class, 'finalizeExactSync']);
     Route::post('/orders/{order}/push-taager', [AdminTaagerController::class, 'pushOrder']);
     Route::post('/orders/{order}/track-taager', [AdminTaagerController::class, 'trackOrder']);
     Route::patch('/orders/{order}/status', [AdminTaagerController::class, 'updateOrderStatus']);
