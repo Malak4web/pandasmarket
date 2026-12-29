@@ -75,10 +75,14 @@ class OrderController extends Controller
                     }
                 }
 
-                // Apply bump / cross-sell discount
+                // Apply bump / cross-sell discount (clamped above Taager minimum selling price floor)
                 if ($isBump || $extraDiscount > 0) {
                     $disc = min(50, max(0, $extraDiscount ?: 25));
-                    $unitPrice = ceil(($product->selling_price * (1 - $disc / 100)) / 5) * 5;
+                    $rawDisc = ceil(($product->selling_price * (1 - $disc / 100)) / 5) * 5;
+                    $minSafe = $product->taager_wholesale_price > 0
+                        ? ceil(max($product->taager_wholesale_price + 40, $product->taager_wholesale_price * 1.15) / 5) * 5
+                        : $rawDisc;
+                    $unitPrice = max($rawDisc, $minSafe);
                 }
 
                 $lineTotal = round($unitPrice * $qty, 2);
@@ -207,7 +211,11 @@ class OrderController extends Controller
 
         $product = Product::findOrFail($validated['product_id']);
         $discount = (int) ($validated['discount_percent'] ?? 30);
-        $offerPrice = ceil(($product->selling_price * (1 - $discount / 100)) / 5) * 5;
+        $rawOffer = ceil(($product->selling_price * (1 - $discount / 100)) / 5) * 5;
+        $minSafe = $product->taager_wholesale_price > 0
+            ? ceil(max($product->taager_wholesale_price + 40, $product->taager_wholesale_price * 1.15) / 5) * 5
+            : $rawOffer;
+        $offerPrice = max($rawOffer, $minSafe);
 
         DB::transaction(function () use ($order, $product, $offerPrice) {
             $order->items()->create([
@@ -307,7 +315,11 @@ class OrderController extends Controller
         if ($upsellLink && $upsellLink->crossSellProduct) {
             $p = $upsellLink->crossSellProduct;
             $disc = (int) $upsellLink->discount_percent;
-            $offerPrice = ceil(($p->selling_price * (1 - $disc / 100)) / 5) * 5;
+            $rawOffer = ceil(($p->selling_price * (1 - $disc / 100)) / 5) * 5;
+            $minSafe = $p->taager_wholesale_price > 0
+                ? ceil(max($p->taager_wholesale_price + 40, $p->taager_wholesale_price * 1.15) / 5) * 5
+                : $rawOffer;
+            $offerPrice = max($rawOffer, $minSafe);
 
             return [
                 'product_id' => $p->id,
@@ -329,7 +341,11 @@ class OrderController extends Controller
             return null;
         }
 
-        $offerPrice = ceil(($fallback->selling_price * 0.70) / 5) * 5;
+        $rawOffer = ceil(($fallback->selling_price * 0.70) / 5) * 5;
+        $minSafe = $fallback->taager_wholesale_price > 0
+            ? ceil(max($fallback->taager_wholesale_price + 40, $fallback->taager_wholesale_price * 1.15) / 5) * 5
+            : $rawOffer;
+        $offerPrice = max($rawOffer, $minSafe);
 
         return [
             'product_id' => $fallback->id,

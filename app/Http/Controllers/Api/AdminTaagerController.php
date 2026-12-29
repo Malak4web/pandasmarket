@@ -78,7 +78,7 @@ class AdminTaagerController extends Controller
                 ]),
                 'webhooks' => WcWebhook::orderByDesc('id')->get(['id', 'name', 'status', 'topic', 'delivery_url', 'created_at']),
             ],
-            'orders' => Order::with('items')->orderByDesc('id')->limit(30)->get(),
+            'orders' => Order::with('items.product:id,slug,primary_image,taager_sku')->orderByDesc('id')->limit(50)->get(),
             'products' => Product::with('category:id,name,icon')->where('is_active', true)->orderByDesc('id')->limit(100)->get(),
             'categories' => Category::where('is_active', true)->orderBy('sort_order')->limit(200)->get(),
             'sync_logs' => TaagerSyncLog::orderByDesc('id')->limit(25)->get(),

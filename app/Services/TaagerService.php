@@ -656,18 +656,29 @@ class TaagerService
             $stock = $primary['merchantInfo']['remainingQuantity'] ?? $product->stock;
             $confRate = $primary['analytics']['confirmationRate'] ?? $product->confirmation_rate;
 
+            $anyOrderable = false;
             $variantsList = [];
             foreach ($variantsRaw as $v) {
                 $attrLabel = collect((array) ($v['attributes'] ?? []))->pluck('value')->filter()->implode(' / ');
+                $vOrderable = (bool) ($v['merchantInfo']['orderable'] ?? true);
+                $vRem = $v['merchantInfo']['remainingQuantity'] ?? null;
+                if (is_numeric($vRem) && (int) $vRem <= 0) {
+                    $vOrderable = false;
+                }
+                if ($vOrderable) {
+                    $anyOrderable = true;
+                }
                 $variantsList[] = [
                     'label' => $attrLabel ?: (string) ($v['sku'] ?? 'قياسي'),
                     'sku' => (string) ($v['sku'] ?? $product->taager_sku),
                     'legacy_id' => (string) ($v['variantLegacyId'] ?? $data['productLegacyId'] ?? ''),
-                    'in_stock' => (bool) ($v['merchantInfo']['orderable'] ?? true),
+                    'in_stock' => $vOrderable,
                 ];
             }
 
             $realSku = trim((string) ($primary['sku'] ?? ''));
+            $finalStock = is_numeric($stock) ? (int) $stock : $product->stock;
+            $isAvailable = $anyOrderable && $finalStock > 0;
             $updateData = [
                 'category_id' => $category?->id ?? $product->category_id,
                 'description' => $fullDesc,
@@ -676,7 +687,8 @@ class TaagerService
                 'primary_image' => $images[0] ?? $product->primary_image,
                 'gallery' => count($images) ? $images : $product->gallery,
                 'variants' => count($variantsList) ? $variantsList : $product->variants,
-                'stock' => is_numeric($stock) ? (int) $stock : $product->stock,
+                'stock' => $isAvailable ? $finalStock : 0,
+                'is_active' => $isAvailable,
                 'confirmation_rate' => is_numeric($confRate) ? min(100, (int) round((float) $confRate)) : $product->confirmation_rate,
                 'taager_raw' => $data,
                 'synced_at' => now(),
@@ -883,28 +895,34 @@ class TaagerService
         $sellingPrice = ceil($sellingPrice / 5) * 5;
         $compareAt = ceil(($sellingPrice * 1.25) / 5) * 5;
 
-        // Use Taager's official tieredPricing when available, otherwise auto-build 1/2/3 bundles
-        $bundles = $this->buildBundles($sellingPrice, $fin['tieredPricing'] ?? null);
+        // Use Taager's official tieredPricing when available, otherwise auto-build 1/2/3 bundles respecting Taager min price floor
+        $bundles = $this->buildBundles($sellingPrice, $fin['tieredPricing'] ?? null, $wholesale);
 
         $thumbnail = !empty($primary['thumbnail'])
             ? $this->normalizeImageUrl((string) $primary['thumbnail'])
             : 'https://media.taager.com/4e13e66d-379e-4126-bfe5-0884a50e2726.jpg';
 
         $variantsList = [];
+        $anyOrderable = false;
         foreach ($variantsRaw as $v) {
             $attrLabel = collect((array) ($v['attributes'] ?? []))->pluck('value')->filter()->implode(' / ');
             $vSku = (string) ($v['sku'] ?? $sku);
+            $vInStock = $this->isVariantAvailable($v);
+            if ($vInStock) {
+                $anyOrderable = true;
+            }
             if ($attrLabel !== '' || count($variantsRaw) > 1) {
                 $variantsList[] = [
                     'label' => $attrLabel ?: $vSku,
                     'sku' => $vSku,
                     'legacy_id' => (string) ($v['variantLegacyId'] ?? $v['productLegacyId'] ?? ''),
-                    'in_stock' => true,
+                    'in_stock' => $vInStock,
                 ];
             }
         }
 
-        $stock = $this->parseStockBucket($primary['stockAvailability'] ?? []);
+        $stock = $this->parseStockBucket($primary['stockAvailability'] ?? [], $primary);
+        $isAvailable = $anyOrderable && $stock > 0 && $this->isVariantAvailable($primary);
 
         // Match existing by taager_product_id OR taager_sku
         $existing = Product::where('taager_product_id', $productId)->orWhere('taager_sku', $sku)->first();
@@ -919,9 +937,9 @@ class TaagerService
             'compare_at_price' => $compareAt,
             'profit' => max(0, $sellingPrice - $wholesale),
             'bundle_offers' => $bundles,
-            'stock' => $stock,
+            'stock' => $isAvailable ? $stock : 0,
             'variants' => count($variantsList) ? $variantsList : ($existing?->variants ?? []),
-            'is_active' => true,
+            'is_active' => $isAvailable,
             'taager_raw' => $primary,
             'synced_at' => now(),
         ];
@@ -953,11 +971,42 @@ class TaagerService
         return Product::create($payload);
     }
 
-    protected function parseStockBucket(array $sa): int
+    protected function isVariantAvailable(array $v): bool
     {
+        if (array_key_exists('isAvailable', $v) && !$v['isAvailable']) {
+            return false;
+        }
+        if (array_key_exists('orderable', $v) && !$v['orderable']) {
+            return false;
+        }
+        if (isset($v['merchantInfo']) && is_array($v['merchantInfo'])) {
+            if (array_key_exists('orderable', $v['merchantInfo']) && !$v['merchantInfo']['orderable']) {
+                return false;
+            }
+            if (isset($v['merchantInfo']['remainingQuantity']) && is_numeric($v['merchantInfo']['remainingQuantity']) && (int) $v['merchantInfo']['remainingQuantity'] <= 0) {
+                return false;
+            }
+        }
+        $sa = is_array($v['stockAvailability'] ?? null) ? $v['stockAvailability'] : [];
+        $bucket = strtolower((string) ($sa['stockBucket'] ?? $sa['availability'] ?? $sa['status'] ?? ''));
+        if ($bucket !== '' && (str_contains($bucket, 'out') || str_contains($bucket, 'unavail') || $bucket === 'none' || $bucket === '0')) {
+            return false;
+        }
+        if (array_key_exists('inStock', $sa) && !$sa['inStock']) {
+            return false;
+        }
+        return true;
+    }
+
+    protected function parseStockBucket(array $sa, array $raw = []): int
+    {
+        if (!$this->isVariantAvailable($raw + ['stockAvailability' => $sa])) {
+            return 0;
+        }
         $bucket = (string) ($sa['stockBucket'] ?? $sa['detailedStockRange'] ?? $sa['stockRange'] ?? '');
         if (preg_match('/(\d+)/', $bucket, $m)) {
-            return max(5, (int) $m[1]);
+            $num = (int) $m[1];
+            return $num <= 0 ? 0 : max(5, $num);
         }
         return 50;
     }
@@ -1005,7 +1054,10 @@ class TaagerService
             }
 
             $qty = max(1, (int) $item->quantity);
-            $lineTotal = round((float) $item->unit_price * $qty, 2);
+            $wholesale = (float) ($item->wholesale_price ?: ($product?->taager_wholesale_price ?? 0));
+            $minSafeUnit = $wholesale > 0 ? (ceil(max($wholesale + 35, $wholesale * 1.15) / 5) * 5) : (float) $item->unit_price;
+            $effectiveUnit = max((float) $item->unit_price, $minSafeUnit);
+            $lineTotal = round($effectiveUnit * $qty, 2);
 
             $productLegacyIds[] = $legacyId;
             $productIds[] = $sku;
@@ -1067,6 +1119,35 @@ class TaagerService
         try {
             $res = $this->client()->post('/api/order/makeOrderByCart', $payload);
 
+            // Auto-recover if Taager returns a price_error with an explicit minimum price
+            if (!$res->successful() && $res->status() === 409) {
+                $errJson = $res->json() ?? [];
+                $errCode = (string) ($errJson['errorCode'] ?? '');
+                $errMsg = (string) ($errJson['msg'] ?? '');
+
+                if ($errCode === 'price_error' && preg_match("/for\s+'([^']+)'.*minimum price is \[(\d+(?:\.\d+)?)\]/i", $errMsg, $pm)) {
+                    $badSku = $pm[1];
+                    $minPrice = (float) $pm[2];
+                    $adjusted = false;
+                    foreach ($productIds as $idx => $pSku) {
+                        if ($pSku === $badSku && $productPrices[$idx] < $minPrice * $productQuantities[$idx]) {
+                            $diff = ($minPrice * $productQuantities[$idx]) - $productPrices[$idx];
+                            $productPrices[$idx] = round($minPrice * $productQuantities[$idx], 2);
+                            $payload['productPrices'] = $productPrices;
+                            $payload['cashOnDelivery'] = round((float) $payload['cashOnDelivery'] + $diff, 2);
+                            $payload['orderProfit'] = round((float) $payload['orderProfit'] + $diff, 2);
+                            $adjusted = true;
+                        }
+                    }
+                    if ($adjusted) {
+                        $res = $this->client()->post('/api/order/makeOrderByCart', $payload);
+                    }
+                } elseif ($errCode === 'product_not_available' && preg_match('/Product\s+([A-Z0-9\-_]+)\s+is not available/i', $errMsg, $am)) {
+                    // Auto-deactivate unavailable SKU so no other customer can order it
+                    Product::where('taager_sku', $am[1])->update(['is_active' => false, 'stock' => 0]);
+                }
+            }
+
             if ($res->successful()) {
                 $json = $res->json() ?? [];
                 $taagerOrderId = (string) (
@@ -1091,7 +1172,10 @@ class TaagerService
             }
 
             $err = 'HTTP ' . $res->status() . ': ' . Str::limit($res->body(), 350);
-            $order->update(['taager_sync_status' => 'failed', 'taager_response' => ['http_status' => $res->status(), 'body' => $res->json() ?? $res->body()]]);
+            $order->update([
+                'taager_sync_status' => $order->taager_order_id ? 'synced' : 'failed',
+                'taager_response' => ['http_status' => $res->status(), 'body' => $res->json() ?? $res->body()],
+            ]);
             $this->log('push_order', 'error', "فشل إرسال الطلب {$order->order_number} لتاجر", ['order_number' => $order->order_number, 'productIds' => $productIds], null, $err);
 
             return ['ok' => false, 'message' => 'فشل إرسال الطلب لتاجر: ' . $err];
@@ -1225,10 +1309,13 @@ class TaagerService
         return 'https://media.taager.com/' . ltrim($url, '/');
     }
 
-    protected function buildBundles(float $price, mixed $tieredPricing = null): array
+    protected function buildBundles(float $price, mixed $tieredPricing = null, float $wholesale = 0): array
     {
-        $twoTotal = ceil(($price * 2 * 0.88) / 5) * 5;
-        $threeTotal = ceil(($price * 3 * 0.80) / 5) * 5;
+        $minSafeUnit = $wholesale > 0 ? (ceil(max($wholesale + 35, $wholesale * 1.15) / 5) * 5) : 0;
+        $twoUnit = max($minSafeUnit, ceil(($price * 0.88) / 5) * 5);
+        $threeUnit = max($minSafeUnit, ceil(($price * 0.80) / 5) * 5);
+        $twoTotal = $twoUnit * 2;
+        $threeTotal = $threeUnit * 3;
 
         return [
             [

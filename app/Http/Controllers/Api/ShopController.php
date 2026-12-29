@@ -179,7 +179,11 @@ class ShopController extends Controller
             }
             $target = $link->crossSellProduct;
             $discount = (int) $link->discount_percent;
-            $offerPrice = ceil(($target->selling_price * (1 - $discount / 100)) / 5) * 5;
+            $rawOffer = ceil(($target->selling_price * (1 - $discount / 100)) / 5) * 5;
+            $minSafe = $target->taager_wholesale_price > 0
+                ? ceil(max($target->taager_wholesale_price + 40, $target->taager_wholesale_price * 1.15) / 5) * 5
+                : $rawOffer;
+            $offerPrice = max($rawOffer, $minSafe);
 
             return [
                 'id' => $target->id,
@@ -211,7 +215,10 @@ class ShopController extends Controller
                     'title' => $t->title,
                     'primary_image' => $t->primary_image,
                     'original_price' => (float) $t->selling_price,
-                    'offer_price' => (float) (ceil(($t->selling_price * 0.85) / 5) * 5),
+                    'offer_price' => (float) max(
+                        ceil(($t->selling_price * 0.85) / 5) * 5,
+                        $t->taager_wholesale_price > 0 ? ceil(max($t->taager_wholesale_price + 40, $t->taager_wholesale_price * 1.15) / 5) * 5 : 0
+                    ),
                     'discount_percent' => 15,
                     'pitch' => 'يُشترى معاً باستمرار',
                     'category' => $t->category,

@@ -223,7 +223,7 @@
 
         <!-- TAB 2: Orders -->
         <div v-if="tab === 'orders'" class="card">
-            <h2 style="font-size:19px; font-weight:900; margin-bottom:14px;">📦 جميع الطلبات وحالة الإرسال لتاجر</h2>
+            <h2 style="font-size:19px; font-weight:900; margin-bottom:14px;">📦 جميع الطلبات وتفاصيلها وحالة الإرسال لتاجر</h2>
             <div v-if="orders.length === 0" style="text-align:center; padding:34px; color:var(--muted);">
                 لا توجد طلبات بعد — جرّب طلب منتج من صفحة الهبوط وسينزل هنا فوراً!
             </div>
@@ -231,11 +231,11 @@
                 <table class="data-table">
                     <thead>
                         <tr>
-                            <th>رقم الطلب</th>
-                            <th>العميل والموبايل</th>
-                            <th>المحافظة</th>
+                            <th>رقم الطلب / التاريخ</th>
+                            <th>العميل والعنوان</th>
+                            <th>المنتجات المطلوبة</th>
                             <th>الإجمالي / الربح</th>
-                            <th>حالة تاجر</th>
+                            <th>حالة الطلب وتاجر</th>
                             <th>إجراءات</th>
                         </tr>
                     </thead>
@@ -243,15 +243,45 @@
                         <tr v-for="o in orders" :key="o.id">
                             <td>
                                 <strong>{{ o.order_number }}</strong>
+                                <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">{{ formatDate(o.created_at) }}</div>
                                 <div v-if="o.upsell_accepted" style="font-size:11px; color:var(--success); font-weight:800;">+ Upsell ✅</div>
+                                <div v-if="o.coupon_code" style="font-size:11px; color:var(--brand-orange-dark); font-weight:800;">🏷️ {{ o.coupon_code }}</div>
+                            </td>
+                            <td style="min-width:190px;">
+                                <div style="font-weight:800;">{{ o.customer_name }}</div>
+                                <div style="font-size:12.5px; direction:ltr; text-align:right;">
+                                    <a :href="'tel:' + o.customer_phone" style="color:var(--brand-orange-dark); font-weight:800;">{{ o.customer_phone }}</a>
+                                    <span v-if="o.customer_alt_phone" style="color:var(--muted);"> / {{ o.customer_alt_phone }}</span>
+                                </div>
+                                <div style="font-size:12px; color:var(--ink); margin-top:3px;">
+                                    <strong>{{ o.governorate_name }}</strong>
+                                    <span v-if="o.city_zone"> — {{ o.city_zone }}</span>
+                                </div>
+                                <div style="font-size:11.5px; color:var(--muted); max-width:230px; line-height:1.45;">{{ o.address }}</div>
+                                <div v-if="o.notes" style="font-size:11px; color:#b45309; margin-top:2px;">📝 {{ o.notes }}</div>
+                            </td>
+                            <td style="min-width:210px;">
+                                <div v-for="item in (o.items || [])" :key="item.id" style="display:flex; align-items:center; gap:7px; margin-bottom:5px;">
+                                    <img
+                                        v-if="item.product?.primary_image"
+                                        :src="item.product.primary_image"
+                                        style="width:34px; height:34px; border-radius:7px; object-fit:cover; flex-shrink:0;"
+                                    />
+                                    <div style="font-size:12px; line-height:1.35;">
+                                        <div style="font-weight:800;">{{ item.title }}</div>
+                                        <div style="color:var(--muted); font-size:11px;">
+                                            الكمية: <strong>×{{ item.quantity }}</strong>
+                                            <span v-if="item.variant_label"> • {{ item.variant_label }}</span>
+                                            <span> • {{ formatEGP(item.line_total) }}</span>
+                                        </div>
+                                        <div v-if="item.taager_sku" style="font-size:10.5px; color:var(--muted); direction:ltr; text-align:right;">SKU: {{ item.taager_sku }}</div>
+                                    </div>
+                                </div>
                             </td>
                             <td>
-                                <div>{{ o.customer_name }}</div>
-                                <div style="font-size:12px; color:var(--muted);">{{ o.customer_phone }}</div>
-                            </td>
-                            <td>{{ o.governorate_name }}</td>
-                            <td>
-                                <strong>{{ formatEGP(o.total) }}</strong>
+                                <strong style="font-size:15px;">{{ formatEGP(o.total) }}</strong>
+                                <div style="font-size:11.5px; color:var(--muted);">شحن: {{ Number(o.shipping_fee) > 0 ? formatEGP(o.shipping_fee) : 'مجاني' }}</div>
+                                <div v-if="Number(o.discount_amount) > 0" style="font-size:11.5px; color:var(--danger);">خصم: -{{ formatEGP(o.discount_amount) }}</div>
                                 <div style="font-size:12px; color:var(--success); font-weight:800;">ربح: {{ formatEGP(o.total_profit) }}</div>
                             </td>
                             <td>
@@ -259,12 +289,17 @@
                                     class="status-pill"
                                     :class="o.taager_sync_status === 'synced' ? 'pill-success' : (o.taager_sync_status === 'failed' ? 'pill-danger' : 'pill-warn')"
                                 >
-                                    {{ o.taager_sync_status === 'synced' ? 'مربوط بتاجر ✅' : (o.taager_sync_status === 'failed' ? 'فشل الإرسال' : 'محلي / بانتظار API') }}
+                                    {{ o.taager_sync_status === 'synced' ? 'مربوط بتاجر ✅' : (o.taager_sync_status === 'failed' ? 'فشل الإرسال ❌' : 'محلي / بانتظار API') }}
                                 </span>
-                                <div v-if="o.taager_order_id" style="font-size:11.5px; color:var(--muted);">{{ o.taager_order_id }}</div>
+                                <div v-if="o.taager_order_id" style="font-size:11.5px; color:var(--ink); font-weight:800; margin-top:3px;">{{ o.taager_order_id }}</div>
+                                <div v-if="o.taager_status" style="font-size:11px; color:var(--muted);">{{ o.taager_status }}</div>
+                                <div v-if="o.taager_sync_status === 'failed' && extractTaagerError(o)" style="font-size:11px; color:var(--danger); max-width:200px; margin-top:3px; line-height:1.35;">
+                                    {{ extractTaagerError(o) }}
+                                </div>
                             </td>
                             <td>
                                 <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                    <button class="btn btn-dark btn-sm" @click="selectedOrder = o">👁️ التفاصيل</button>
                                     <button class="btn btn-primary btn-sm" @click="pushOrder(o)">🚀 إرسال لتاجر</button>
                                     <button v-if="o.taager_order_id" class="btn btn-soft btn-sm" @click="trackOrderTaager(o)">🔄 الحالة</button>
                                 </div>
@@ -353,6 +388,113 @@
                 </table>
             </div>
         </div>
+        <!-- Full Order Details Modal -->
+        <div v-if="selectedOrder" class="modal-center" @click.self="selectedOrder = null">
+            <div class="modal-card" style="max-width:720px; max-height:90vh; overflow-y:auto;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:16px; border-bottom:1px solid var(--border); padding-bottom:12px;">
+                    <div>
+                        <h3 style="font-size:20px; font-weight:900;">📦 تفاصيل الطلب {{ selectedOrder.order_number }}</h3>
+                        <span style="font-size:12px; color:var(--muted);">{{ formatDate(selectedOrder.created_at) }}</span>
+                    </div>
+                    <div style="display:flex; gap:8px;">
+                        <button class="btn btn-soft btn-sm" @click="copyOrderDetails(selectedOrder)">📋 نسخ التفاصيل</button>
+                        <button class="btn btn-soft btn-sm" @click="selectedOrder = null">✕</button>
+                    </div>
+                </div>
+
+                <!-- Customer & Address Card -->
+                <div style="background:var(--brand-cream-light); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:14px;">
+                    <div style="font-weight:900; font-size:14px; margin-bottom:8px;">👤 بيانات العميل والتوصيل</div>
+                    <div class="form-grid" style="gap:8px; font-size:13.5px;">
+                        <div><strong>الاسم:</strong> {{ selectedOrder.customer_name }}</div>
+                        <div>
+                            <strong>الموبايل:</strong>
+                            <a :href="'tel:' + selectedOrder.customer_phone" style="color:var(--brand-orange-dark); font-weight:800; margin-right:6px;">{{ selectedOrder.customer_phone }}</a>
+                            <a :href="'https://wa.me/2' + selectedOrder.customer_phone" target="_blank" class="status-pill pill-success" style="margin-right:6px;">واتساب 💬</a>
+                        </div>
+                        <div v-if="selectedOrder.customer_alt_phone"><strong>رقم بديل:</strong> {{ selectedOrder.customer_alt_phone }}</div>
+                        <div><strong>المحافظة:</strong> {{ selectedOrder.governorate_name }} <span v-if="selectedOrder.city_zone">({{ selectedOrder.city_zone }})</span></div>
+                    </div>
+                    <div style="margin-top:8px; font-size:13.5px;"><strong>العنوان بالتفصيل:</strong> {{ selectedOrder.address }}</div>
+                    <div v-if="selectedOrder.notes" style="margin-top:6px; font-size:13px; color:#b45309;"><strong>ملاحظات العميل:</strong> {{ selectedOrder.notes }}</div>
+                </div>
+
+                <!-- Items Table -->
+                <div style="margin-bottom:14px;">
+                    <div style="font-weight:900; font-size:14px; margin-bottom:8px;">🛍️ المنتجات المطلوبة ({{ selectedOrder.items?.length || 0 }})</div>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>المنتج</th>
+                                    <th>SKU</th>
+                                    <th>الكمية</th>
+                                    <th>سعر القطعة</th>
+                                    <th>الإجمالي</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="item in (selectedOrder.items || [])" :key="item.id">
+                                    <td>
+                                        <div style="display:flex; align-items:center; gap:8px;">
+                                            <img v-if="item.product?.primary_image" :src="item.product.primary_image" style="width:42px; height:42px; border-radius:8px; object-fit:cover;" />
+                                            <div>
+                                                <strong>{{ item.title }}</strong>
+                                                <div v-if="item.variant_label" style="font-size:11.5px; color:var(--muted);">المقاس/اللون: {{ item.variant_label }}</div>
+                                                <span v-if="item.is_upsell" class="status-pill pill-warn">عرض إضافي</span>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td style="direction:ltr; text-align:left; font-size:12px;"><code>{{ item.taager_sku || '—' }}</code></td>
+                                    <td><strong>×{{ item.quantity }}</strong></td>
+                                    <td>{{ formatEGP(item.unit_price) }}</td>
+                                    <td><strong>{{ formatEGP(item.line_total) }}</strong></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Financial Summary -->
+                <div class="summary-box">
+                    <div class="summary-row"><span>المجموع الفرعي</span><strong>{{ formatEGP(selectedOrder.subtotal) }}</strong></div>
+                    <div v-if="Number(selectedOrder.discount_amount) > 0" class="summary-row" style="color:var(--danger);">
+                        <span>الخصم ({{ selectedOrder.coupon_code || 'كوبون' }})</span>
+                        <strong>- {{ formatEGP(selectedOrder.discount_amount) }}</strong>
+                    </div>
+                    <div class="summary-row"><span>مصاريف الشحن</span><strong>{{ Number(selectedOrder.shipping_fee) > 0 ? formatEGP(selectedOrder.shipping_fee) : 'مجاني 🎉' }}</strong></div>
+                    <div class="summary-row" style="color:var(--success);"><span>صافي الربح</span><strong>{{ formatEGP(selectedOrder.total_profit) }}</strong></div>
+                    <div class="summary-row summary-total"><span>الإجمالي عند الاستلام (COD)</span><span>{{ formatEGP(selectedOrder.total) }}</span></div>
+                </div>
+
+                <!-- Taager Sync Status & Raw Diagnostics -->
+                <div style="background:var(--brand-charcoal); color:var(--brand-cream); border-radius:14px; padding:14px; margin-bottom:14px; font-size:12.5px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                        <strong>🔗 حالة الربط مع Taager</strong>
+                        <span class="status-pill" :class="selectedOrder.taager_sync_status === 'synced' ? 'pill-success' : (selectedOrder.taager_sync_status === 'failed' ? 'pill-danger' : 'pill-warn')">
+                            {{ selectedOrder.taager_sync_status }} {{ selectedOrder.taager_order_id ? `• ${selectedOrder.taager_order_id}` : '' }}
+                        </span>
+                    </div>
+                    <div v-if="selectedOrder.taager_status" style="margin-bottom:6px;">الحالة في تاجر: <strong>{{ selectedOrder.taager_status }}</strong></div>
+                    <pre v-if="selectedOrder.taager_response" style="direction:ltr; text-align:left; background:rgba(255,255,255,0.06); padding:10px; border-radius:8px; overflow-x:auto; font-size:11.5px; max-height:160px; white-space:pre-wrap;">{{ JSON.stringify(selectedOrder.taager_response, null, 2) }}</pre>
+                </div>
+
+                <!-- Actions -->
+                <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                    <select v-model="selectedOrder.status" class="form-control" style="width:auto;" @change="changeOrderStatus(selectedOrder)">
+                        <option value="pending">قيد المراجعة</option>
+                        <option value="confirmed">تم التأكيد</option>
+                        <option value="shipping">جاري الشحن</option>
+                        <option value="delivered">تم التوصيل</option>
+                        <option value="cancelled">ملغي</option>
+                        <option value="returned">مرتجع</option>
+                    </select>
+                    <button class="btn btn-primary" @click="pushOrder(selectedOrder)">🚀 إرسال / إعادة إرسال لتاجر</button>
+                    <button v-if="selectedOrder.taager_order_id" class="btn btn-soft" @click="trackOrderTaager(selectedOrder)">🔄 تحديث حالة تاجر</button>
+                </div>
+            </div>
+        </div>
+
         <!-- Change Password Modal -->
         <div v-if="showPassModal" class="modal-center" @click.self="showPassModal = false">
             <div class="modal-card" style="max-width:420px;">
@@ -381,10 +523,11 @@
 import { ref, onMounted } from 'vue';
 import { store, setAdminToken, apiRequest, notify, navigate, bootstrapShop, formatEGP } from '../store';
 
-const tab = ref('taager');
+const tab = ref('orders');
 const busy = ref(false);
 const loggingIn = ref(false);
 const showPassModal = ref(false);
+const selectedOrder = ref(null);
 const adminLoginForm = ref({ email: 'amrsleeem1@gmail.com', password: '' });
 const passForm = ref({ current_password: '', new_password: '' });
 const kpis = ref({ total_orders: 0, total_revenue: 0, total_profit: 0, synced_orders: 0, upsell_rate: 0 });
@@ -492,10 +635,64 @@ async function pushOrder(order) {
         const res = await apiRequest(`/api/admin/orders/${order.id}/push-taager`, { method: 'POST' });
         notify(res.message, 'success');
         await loadDashboard();
+        if (selectedOrder.value?.id === order.id) {
+            selectedOrder.value = orders.value.find(x => x.id === order.id) || res.order || selectedOrder.value;
+        }
     } catch (e) {
         notify(e.message, 'error');
         await loadDashboard();
+        if (selectedOrder.value?.id === order.id) {
+            selectedOrder.value = orders.value.find(x => x.id === order.id) || selectedOrder.value;
+        }
     }
+}
+
+async function changeOrderStatus(order) {
+    try {
+        await apiRequest(`/api/admin/orders/${order.id}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: order.status }),
+        });
+        notify('تم تحديث حالة الطلب بنجاح ✅', 'success');
+    } catch (e) {
+        notify(e.message, 'error');
+    }
+}
+
+function formatDate(dt) {
+    if (!dt) return '';
+    try {
+        return new Date(dt).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' });
+    } catch {
+        return dt;
+    }
+}
+
+function extractTaagerError(order) {
+    const r = order?.taager_response;
+    if (!r) return '';
+    if (typeof r === 'string') return r.slice(0, 120);
+    const body = r.body;
+    if (typeof body === 'string') return body.slice(0, 120);
+    return body?.message || body?.msg || body?.description || body?.error || (r.http_status ? `HTTP ${r.http_status}` : '');
+}
+
+function copyOrderDetails(o) {
+    const itemsTxt = (o.items || [])
+        .map(i => `- ${i.title} (×${i.quantity}${i.variant_label ? ' - ' + i.variant_label : ''}) [SKU: ${i.taager_sku || '-'}] = ${formatEGP(i.line_total)}`)
+        .join('\n');
+    const txt = [
+        `طلب رقم: ${o.order_number}`,
+        `العميل: ${o.customer_name}`,
+        `الموبايل: ${o.customer_phone}${o.customer_alt_phone ? ' / ' + o.customer_alt_phone : ''}`,
+        `المحافظة: ${o.governorate_name}${o.city_zone ? ' - ' + o.city_zone : ''}`,
+        `العنوان: ${o.address}`,
+        o.notes ? `ملاحظات: ${o.notes}` : null,
+        `المنتجات:\n${itemsTxt}`,
+        `الإجمالي عند الاستلام: ${formatEGP(o.total)} (شحن: ${Number(o.shipping_fee) > 0 ? formatEGP(o.shipping_fee) : 'مجاني'})`,
+    ].filter(Boolean).join('\n');
+    navigator.clipboard?.writeText(txt).catch(() => {});
+    notify('تم نسخ تفاصيل الطلب بالكامل 📋', 'success');
 }
 
 async function trackOrderTaager(order) {
