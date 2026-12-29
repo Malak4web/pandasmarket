@@ -2,17 +2,23 @@
     <div>
         <!-- Top Announcement Bar -->
         <div class="announcement-bar">
-            🚚 شحن سريع لجميع محافظات مصر • 💵 الدفع عند الاستلام مع المعاينة • 🎁 شحن مجاني للطلبات فوق {{ formatEGP(store.storeInfo.free_shipping_threshold) }} • كوبون خصم: <strong>PANDA10</strong>
+            🚚 شحن سريع لجميع محافظات مصر • 💵 الدفع عند الاستلام مع المعاينة • 🎁 شحن مجاني للطلبات فوق {{ formatEGP(store.storeInfo.free_shipping_threshold) }} •
+            <button type="button" class="coupon-chip" @click="copyCoupon('PANDA10')" title="اضغط لنسخ كود الخصم">
+                🏷️ كود خصم 10%: <strong>PANDA10</strong> 📋
+            </button>
         </div>
 
         <!-- Sticky Header -->
         <header class="site-header">
             <div class="container header-inner">
                 <div class="brand" @click="goHome">
-                    <div class="brand-logo">🐼</div>
-                    <div>
-                        <div class="brand-title">باندا شوب</div>
-                        <div class="brand-sub">Panda Shop Egypt 🇪🇬</div>
+                    <img
+                        src="/images/brand/panda-3d-ar-dark.png"
+                        alt="باندا — PANDA"
+                        class="brand-logo-3d"
+                    />
+                    <div class="brand-tagline">
+                        على ذوقك،<br />في سلة واحدة.
                     </div>
                 </div>
 
@@ -45,13 +51,22 @@
         </main>
 
         <!-- Footer -->
-        <footer style="background:#0f172a; color:#cbd5e1; padding:34px 0; margin-top:40px;">
-            <div class="container" style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:18px; align-items:center;">
+        <footer class="site-footer">
+            <div class="container" style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:20px; align-items:center;">
                 <div>
-                    <strong style="color:#fff; font-size:18px;">🐼 باندا شوب — Panda Shop Egypt</strong>
-                    <p style="font-size:13px; margin-top:4px;">متجر إلكتروني سريع مربوط مباشرة بـ Taager Egypt API لتغطية جميع محافظات مصر.</p>
+                    <img
+                        src="/images/brand/panda-3d-ar-light.png"
+                        alt="باندا — PANDA"
+                        class="footer-logo-3d"
+                    />
+                    <p style="font-size:13.5px; color:var(--brand-cream); font-weight:700; margin-top:4px;">
+                        على ذوقك، في سلة واحدة. • One cart. Your style.
+                    </p>
+                    <p style="font-size:12.5px; opacity:0.72; margin-top:4px;">
+                        متجر باندا الإلكتروني — شحن سريع لجميع محافظات مصر والدفع عند الاستلام مع المعاينة.
+                    </p>
                 </div>
-                <div style="display:flex; gap:12px; font-size:13px;">
+                <div style="display:flex; gap:18px; font-size:14px;">
                     <a href="#" @click.prevent="goHome">الرئيسية</a>
                     <a href="#" @click.prevent="navigate('/track')">تتبع الطلب</a>
                 </div>
@@ -81,7 +96,7 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue';
-import { store, cartCount, navigate, bootstrapShop, formatEGP } from './store';
+import { store, cartCount, navigate, notify, bootstrapShop, formatEGP } from './store';
 import StorefrontView from './components/StorefrontView.vue';
 import ProductLandingView from './components/ProductLandingView.vue';
 import CartDrawer from './components/CartDrawer.vue';
@@ -118,6 +133,11 @@ function goHome() {
     store.selectedCategory = '';
     store.searchQuery = '';
     navigate('/');
+}
+
+function copyCoupon(code) {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    notify(`تم نسخ كود الخصم ${code} ✅ استخدمه عند الطلب لخصم 10%`, 'success');
 }
 
 onMounted(() => {

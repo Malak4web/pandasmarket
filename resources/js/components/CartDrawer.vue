@@ -23,8 +23,8 @@
 
             <!-- Empty State -->
             <div v-if="store.cart.length === 0" style="text-align:center; padding:44px 10px; color:var(--muted);">
-                <div style="font-size:44px; margin-bottom:10px;">🛍️</div>
-                <p style="font-weight:800; margin-bottom:12px;">السلة فاضية حالياً</p>
+                <img src="/images/brand/panda-3d-mark.png" alt="باندا" style="width:96px; margin:0 auto 14px;" />
+                <p style="font-weight:800; margin-bottom:12px; color:var(--ink);">السلة فاضية حالياً</p>
                 <button class="btn btn-primary" @click="store.cartOpen = false">تصفح المنتجات</button>
             </div>
 
@@ -54,8 +54,8 @@
                 </div>
 
                 <!-- Smart Cart Cross-Sell -->
-                <div v-if="crossSells.length" style="background:#fffbeb; border:1px solid #fde68a; border-radius:14px; padding:12px; margin-bottom:16px;">
-                    <div style="font-size:13px; font-weight:900; color:#92400e; margin-bottom:8px;">
+                <div v-if="crossSells.length" style="background:var(--brand-cream); border:1px solid var(--border); border-radius:14px; padding:12px; margin-bottom:16px;">
+                    <div style="font-size:13px; font-weight:900; color:var(--brand-charcoal); margin-bottom:8px;">
                         🔥 أكمل طلبك بخصم 15% فوري:
                     </div>
                     <div style="display:flex; flex-direction:column; gap:8px;">

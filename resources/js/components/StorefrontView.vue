@@ -1,37 +1,88 @@
 <template>
     <div class="container">
-        <!-- High-Impact Hero Banner -->
-        <section class="hero-banner">
-            <div>
-                <div class="hero-pill">🇪🇬 متجر باندا مصر — مربوط مباشرة بمخازن Taager Egypt</div>
-                <h1>تسوق أذكى منتجات مصر بأقوى عروض التوفير والشحن السريع</h1>
-                <p>
-                    كل منتج له صفحة عرض متكاملة بخصومات الكميات، والدفع عند الاستلام مع حق المعاينة الكاملة قبل الدفع، وتوصيل لباب البيت لجميع محافظات مصر.
-                </p>
-                <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                    <button class="btn btn-accent" @click="scrollToCatalog">تصفح العروض الآن 🔥</button>
-                    <button class="btn" style="background:rgba(255,255,255,0.16); color:#fff;" @click="navigate('/track')">
-                        📦 تتبع طلبك
-                    </button>
+        <!-- 1. Interactive Full-Bleed Nano Banana Campaign Slider -->
+        <section
+            class="campaign-slider"
+            @mouseenter="pauseSlider = true"
+            @mouseleave="pauseSlider = false"
+        >
+            <div
+                v-for="(slide, idx) in heroSlides"
+                :key="slide.id"
+                class="campaign-slide"
+                :class="{ active: activeSlide === idx }"
+            >
+                <img :src="slide.image" :alt="slide.title" class="campaign-bg" />
+                <div class="campaign-scrim"></div>
+
+                <div class="campaign-content">
+                    <div class="campaign-top-row">
+                        <span class="hero-pill">{{ slide.pill }}</span>
+                        <span class="campaign-discount-tag">{{ slide.badge }}</span>
+                    </div>
+
+                    <h1>
+                        {{ slide.titleStart }}
+                        <span class="highlight">{{ slide.titleHighlight }}</span>
+                        {{ slide.titleEnd }}
+                    </h1>
+                    <p>{{ slide.subtitle }}</p>
+
+                    <div class="campaign-actions">
+                        <button class="btn btn-cta" style="padding:13px 24px; font-size:15.5px;" @click="handleSlideAction(slide)">
+                            {{ slide.ctaText }}
+                        </button>
+                        <button
+                            class="btn"
+                            style="background:rgba(255,241,218,0.14); color:var(--brand-cream); border:1px solid rgba(255,241,218,0.25);"
+                            @click="copyPromoCode('PANDA10')"
+                        >
+                            🏷️ انسخ كود PANDA10
+                        </button>
+                    </div>
+
+                    <div class="campaign-mini-stats">
+                        <div>
+                            <strong>{{ store.storeInfo.total_products || totalCount || '100+' }}</strong>
+                            <span>منتج أصلي</span>
+                        </div>
+                        <div>
+                            <strong>100%</strong>
+                            <span>معاينة قبل الدفع</span>
+                        </div>
+                        <div>
+                            <strong>24-72س</strong>
+                            <span>شحن لكل مصر</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Floating 3D Panda Seal -->
+                <div class="campaign-panda-seal" aria-hidden="true">
+                    <img src="/images/brand/panda-3d-mark.png" alt="باندا" />
+                    <span>على ذوقك</span>
                 </div>
             </div>
-            <div class="hero-stats">
-                <div class="hero-stat-card">
-                    <strong>{{ store.storeInfo.total_products || totalCount }}</strong>
-                    <span>منتج أصلي متاح الآن</span>
-                </div>
-                <div class="hero-stat-card">
-                    <strong>100%</strong>
-                    <span>معاينة قبل الدفع</span>
-                </div>
-                <div class="hero-stat-card">
-                    <strong>وفر 20%</strong>
-                    <span>مع عروض الكميات</span>
-                </div>
+
+            <!-- Slider Navigation Arrows -->
+            <button type="button" class="slider-arrow slider-prev" aria-label="السابق" @click="prevSlide">‹</button>
+            <button type="button" class="slider-arrow slider-next" aria-label="التالي" @click="nextSlide">›</button>
+
+            <!-- Slider Dots -->
+            <div class="slider-dots">
+                <button
+                    v-for="(slide, idx) in heroSlides"
+                    :key="slide.id"
+                    type="button"
+                    class="slider-dot"
+                    :class="{ active: activeSlide === idx }"
+                    :aria-label="slide.pill"
+                    @click="activeSlide = idx"
+                ></button>
             </div>
         </section>
 
-        <!-- Trust Strip -->
+        <!-- 2. Trust Strip -->
         <section class="trust-strip">
             <div class="trust-item">
                 <span class="trust-ico">💵</span>
@@ -54,16 +105,137 @@
                     <span>ضمان حقيقي ضد عيوب الصناعة</span>
                 </div>
             </div>
-            <div class="trust-item">
+            <div class="trust-item" style="cursor:pointer;" @click="copyPromoCode('PANDA10')">
                 <span class="trust-ico">🏷️</span>
                 <div>
                     <strong>كوبون ترحيبي PANDA10</strong>
-                    <span>خصم فوري 10% على طلبك</span>
+                    <span>اضغط للنسخ — خصم فوري 10% 📋</span>
                 </div>
             </div>
         </section>
 
-        <!-- Top-Level Category Pills -->
+        <!-- 3. Visual 3D Categories Showcase (Nano Banana Studio Set) -->
+        <section class="visual-cats-section">
+            <div class="section-head" style="margin-bottom:14px;">
+                <div>
+                    <h2>🛍️ تصفح حسب القسم</h2>
+                    <p style="font-size:13.5px; color:var(--muted);">اختر قسمك المفضل واكتشف أقوى العروض والخصومات الفورية</p>
+                </div>
+                <button v-if="selectedTopSlug" class="btn btn-outline btn-sm" @click="selectTopCategory('')">
+                    عرض كل الأقسام
+                </button>
+            </div>
+
+            <div class="visual-cats-grid">
+                <button
+                    v-for="card in visualCategoryCards"
+                    :key="card.slug"
+                    type="button"
+                    class="visual-cat-card"
+                    :class="{ active: selectedTopSlug === card.slug }"
+                    @click="selectVisualCategory(card.slug)"
+                >
+                    <div class="visual-cat-media">
+                        <img :src="card.image" :alt="card.name" loading="lazy" />
+                        <span v-if="card.badge" class="visual-cat-tag">{{ card.badge }}</span>
+                    </div>
+                    <div class="visual-cat-info">
+                        <strong>{{ card.name }}</strong>
+                        <span>{{ card.count > 0 ? `${card.count} منتج متاح` : card.subtitle }}</span>
+                    </div>
+                </button>
+            </div>
+        </section>
+
+        <!-- 4. Live Flash Deals Strip (Auto-populated from highest-discount products) -->
+        <section v-if="flashDeals.length" class="flash-section">
+            <div class="flash-header">
+                <div class="flash-title-wrap">
+                    <span class="flash-badge">⚡ FLASH DEALS</span>
+                    <div>
+                        <h2>عروض الفلاش اليومية — لفترة محدودة!</h2>
+                        <p>أقوى الخصومات المباشرة قبل نفاد الكمية من المخزن</p>
+                    </div>
+                </div>
+                <div class="flash-countdown">
+                    <span>ينتهي العرض خلال:</span>
+                    <div class="countdown-boxes">
+                        <span class="cd-box">{{ flashClock.h }}</span>
+                        <i>:</i>
+                        <span class="cd-box">{{ flashClock.m }}</span>
+                        <i>:</i>
+                        <span class="cd-box">{{ flashClock.s }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flash-grid">
+                <article v-for="p in flashDeals" :key="p.id" class="product-card flash-card">
+                    <div class="product-media" @click="navigate('/p/' + p.slug)">
+                        <img :src="p.primary_image" :alt="p.title" loading="lazy" />
+                        <span class="badge-float">{{ p.badge || 'عرض فلاش 🔥' }}</span>
+                        <span v-if="discountPct(p) > 0" class="discount-float">-{{ discountPct(p) }}%</span>
+                    </div>
+                    <div class="product-body">
+                        <div class="product-cat">{{ p.category?.icon }} {{ p.category?.name }}</div>
+                        <h3 class="product-title" @click="navigate('/p/' + p.slug)">{{ p.title }}</h3>
+
+                        <div class="stock-urgency">
+                            <div class="stock-urgency-label">
+                                <span>🔥 متبقي {{ p.stock || 12 }} قطعة فقط</span>
+                                <span>{{ stockPercent(p) }}% مباع</span>
+                            </div>
+                            <div class="stock-bar">
+                                <div class="stock-bar-fill" :style="{ width: stockPercent(p) + '%' }"></div>
+                            </div>
+                        </div>
+
+                        <div class="product-price-row">
+                            <span class="price-now">{{ formatEGP(p.selling_price) }}</span>
+                            <span v-if="p.compare_at_price > p.selling_price" class="price-old">
+                                {{ formatEGP(p.compare_at_price) }}
+                            </span>
+                        </div>
+
+                        <div class="card-actions">
+                            <button class="btn btn-primary btn-sm" @click="navigate('/p/' + p.slug)">
+                                الحق العرض ⚡
+                            </button>
+                            <button class="btn btn-soft btn-sm" title="إضافة سريعة للسلة" @click="quickAdd(p)">
+                                🛒+
+                            </button>
+                        </div>
+                    </div>
+                </article>
+            </div>
+        </section>
+
+        <!-- 5. Mid-Page Dual Conversion Promo Bento Banners (Nano Banana Ads) -->
+        <section class="promo-bento-grid">
+            <div class="promo-bento-card" @click="scrollToCatalog">
+                <img src="/images/campaigns/promo-bundles.jpg" alt="عروض الكميات" class="promo-bento-bg" loading="lazy" />
+                <div class="promo-bento-scrim"></div>
+                <div class="promo-bento-content">
+                    <span class="promo-kicker">🎁 عروض التوفير الذكية</span>
+                    <h3>اطلب 3 قطع ووفر <span>20%</span> + شحن مجاني</h3>
+                    <p>خصم تلقائي داخل صفحة كل منتج على عروض القطعتين والـ 3 قطع.</p>
+                    <button type="button" class="btn btn-primary btn-sm">تصفح المنتجات الآن ←</button>
+                </div>
+            </div>
+
+            <div class="promo-bento-card" @click="copyPromoCode('PANDA10')">
+                <img src="/images/campaigns/promo-flash.jpg" alt="كوبون خصم باندا" class="promo-bento-bg" loading="lazy" />
+                <div class="promo-bento-scrim"></div>
+                <div class="promo-bento-content">
+                    <span class="promo-kicker">⚡ هدية أول طلب</span>
+                    <h3>خصم إضافي <span>10%</span> بكود PANDA10</h3>
+                    <p>انسخ الكوبون بضغطة واحدة واستخدمه في صفحة الدفع عند الاستلام.</p>
+                    <button type="button" class="btn btn-primary btn-sm">نسخ الكود PANDA10 📋</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 6. Full Interactive Catalog & Category Filters -->
         <section id="catalog-section">
             <div class="category-pills">
                 <button
@@ -133,6 +305,7 @@
             </div>
 
             <div v-else-if="products.length === 0" class="card" style="text-align:center; padding:48px;">
+                <img src="/images/brand/panda-3d-mark.png" alt="باندا" style="width:86px; margin:0 auto 12px;" />
                 <p style="font-size:18px; font-weight:800; margin-bottom:8px;">لم نجد منتجات مطابقة لبحثك</p>
                 <button class="btn btn-primary" @click="resetFilters">عرض كل المنتجات</button>
             </div>
@@ -188,8 +361,8 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue';
-import { store, navigate, addToCart, apiRequest, formatEGP } from '../store';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { store, navigate, notify, addToCart, apiRequest, formatEGP } from '../store';
 
 const products = ref([]);
 const loadingList = ref(false);
@@ -198,6 +371,108 @@ const currentPage = ref(1);
 const lastPage = ref(1);
 const totalCount = ref(0);
 const selectedTopSlug = ref('');
+
+// Campaign Slider State
+const activeSlide = ref(0);
+const pauseSlider = ref(false);
+const heroSlides = [
+    {
+        id: 'electronics',
+        image: '/images/campaigns/banner-electronics.jpg',
+        pill: '⚡ عروض الإلكترونيات الذكية',
+        badge: 'خصم حتى 30% 🔥',
+        titleStart: 'تكنولوجيا ذكية',
+        titleHighlight: 'على ذوقك',
+        titleEnd: 'بأقوى سعر في مصر',
+        subtitle: 'ساعات Ultra 9 Pro بشاشة AMOLED وسماعات AirPods Pro بعزل ضوضاء حقيقي — معاينة كاملة قبل الدفع.',
+        ctaText: 'تسوق الإلكترونيات الآن ⚡',
+        categorySlug: 'electronics',
+    },
+    {
+        id: 'home',
+        image: '/images/campaigns/banner-home.jpg',
+        pill: '🏠 أجهزة المنزل الذكية',
+        badge: 'شحن مجاني +999 ج.م',
+        titleStart: 'جهّز بيتك',
+        titleHighlight: 'بأحدث الأجهزة',
+        titleEnd: 'مع ضمان 14 يوم',
+        subtitle: 'دفايات سيراميك موفرة، كبة ستانلس 3 لتر، ومكانس لاسلكية للسيارة والمنزل — توصيل لباب البيت.',
+        ctaText: 'اكتشف عروض المنزل 🏠',
+        categorySlug: 'home',
+    },
+    {
+        id: 'lifestyle',
+        image: '/images/campaigns/banner-fashion-beauty.jpg',
+        pill: '✨ موضة • جمال • ترفيه',
+        badge: 'وفر 20% مع الكميات',
+        titleStart: 'كل اللي تحبه',
+        titleHighlight: 'في سلة واحدة',
+        titleEnd: 'من باندا مصر',
+        subtitle: 'جاكيت الشبح الشتوي، فرشاة التصفيف 5 في 1، وأجهزة الألعاب 4K — اطلب في خطوة واحدة وادفع عند الاستلام.',
+        ctaText: 'تصفح كل العروض 🔥',
+        categorySlug: '',
+    },
+];
+
+let sliderTimer = null;
+function nextSlide() {
+    activeSlide.value = (activeSlide.value + 1) % heroSlides.length;
+}
+function prevSlide() {
+    activeSlide.value = (activeSlide.value - 1 + heroSlides.length) % heroSlides.length;
+}
+function handleSlideAction(slide) {
+    if (slide.categorySlug) {
+        selectVisualCategory(slide.categorySlug);
+    } else {
+        scrollToCatalog();
+    }
+}
+
+// Visual 3D Categories Showcase (maps live API categories to Nano Banana 3D renders)
+const categoryVisualPresets = [
+    { slug: 'electronics', name: 'إلكترونيات', subtitle: 'ساعات ذكية وسماعات ANC', image: '/images/campaigns/cat-electronics.jpg', badge: 'الأكثر مبيعاً' },
+    { slug: 'clothing', name: 'ملابس', subtitle: 'جاكيتات وموديلات شتوية', image: '/images/campaigns/cat-clothing.jpg', badge: 'تريند 🔥' },
+    { slug: 'health-beauty', name: 'الصحة والجمال', subtitle: 'تصفيف وعناية شخصية', image: '/images/campaigns/cat-beauty.jpg', badge: 'جديد ✨' },
+    { slug: 'home', name: 'المنزل', subtitle: 'دفايات وأدوات مطبخ ذكية', image: '/images/campaigns/cat-home.jpg', badge: 'خصم 28%' },
+    { slug: 'entertainment', name: 'منتجات ترفيهية', subtitle: 'ألعاب ريترو وهدايا 4K', image: '/images/campaigns/cat-entertainment.jpg', badge: 'هدايا 🎮' },
+];
+
+const visualCategoryCards = computed(() => {
+    return categoryVisualPresets.map(preset => {
+        const match = store.categories.find(
+            c => c.slug === preset.slug || c.name?.includes(preset.name)
+        );
+        return {
+            ...preset,
+            slug: match?.slug || preset.slug,
+            name: match?.name || preset.name,
+            count: match?.products_count ?? 0,
+        };
+    });
+});
+
+// Live Flash Deals Countdown
+const flashSeconds = ref(3 * 3600 + 42 * 60 + 18);
+let flashTimer = null;
+const flashClock = computed(() => {
+    const h = String(Math.floor(flashSeconds.value / 3600)).padStart(2, '0');
+    const m = String(Math.floor((flashSeconds.value % 3600) / 60)).padStart(2, '0');
+    const s = String(flashSeconds.value % 60).padStart(2, '0');
+    return { h, m, s };
+});
+
+const flashDeals = computed(() => {
+    const pool = store.featuredProducts.length ? store.featuredProducts : products.value;
+    return [...pool]
+        .sort((a, b) => discountPct(b) - discountPct(a))
+        .slice(0, 4);
+});
+
+function stockPercent(p) {
+    const stock = Number(p.stock || 15);
+    return Math.min(94, Math.max(55, 100 - stock * 2));
+}
 
 const allCount = computed(() => store.categories.reduce((sum, c) => sum + (c.products_count || 0), 0));
 const activeTopCategory = computed(() => store.categories.find(c => c.slug === selectedTopSlug.value) || null);
@@ -256,6 +531,11 @@ function selectTopCategory(slug) {
     resetAndFetch();
 }
 
+function selectVisualCategory(slug) {
+    selectTopCategory(slug);
+    scrollToCatalog();
+}
+
 function selectSubCategory(slug) {
     store.selectedCategory = slug;
     resetAndFetch();
@@ -286,11 +566,29 @@ function scrollToCatalog() {
     document.getElementById('catalog-section')?.scrollIntoView({ behavior: 'smooth' });
 }
 
+function copyPromoCode(code) {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    notify(`تم نسخ كود الخصم ${code} ✅ استخدمه عند الطلب لخصم 10%`, 'success');
+}
+
 let searchTimer = null;
 watch(() => store.searchQuery, () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(resetAndFetch, 260);
 });
 
-onMounted(() => fetchProducts(false));
+onMounted(() => {
+    fetchProducts(false);
+    sliderTimer = setInterval(() => {
+        if (!pauseSlider.value) nextSlide();
+    }, 5500);
+    flashTimer = setInterval(() => {
+        if (flashSeconds.value > 0) flashSeconds.value--;
+    }, 1000);
+});
+
+onUnmounted(() => {
+    clearInterval(sliderTimer);
+    clearInterval(flashTimer);
+});
 </script>

@@ -16,7 +16,7 @@
                 <div>🔥 عرض فلاش حصري — وفر حتى {{ savingsPercent }}% لفترة محدودة جداً!</div>
                 <div style="display:flex; align-items:center; gap:8px;">
                     <span>ينتهي العرض خلال:</span>
-                    <span style="background:#0f172a; padding:4px 10px; border-radius:8px; font-family:monospace; font-size:15px;">
+                    <span style="background:var(--brand-orange); color:var(--brand-charcoal); padding:4px 10px; border-radius:8px; font-family:'Rubik', monospace; font-weight:900; font-size:15px;">
                         {{ formattedTimer }}
                     </span>
                 </div>
@@ -144,7 +144,7 @@
                                 type="checkbox"
                                 v-model="includeBump"
                                 @click.stop
-                                style="width:20px; height:20px; accent-color:#d97706;"
+                                style="width:20px; height:20px; accent-color:var(--brand-orange);"
                             />
                             <span>⚡ عرض خاص لطلبك! أضف هذا المنتج بخصم {{ orderBump.discount_percent }}% بدون شحن إضافي</span>
                         </div>
@@ -152,9 +152,9 @@
                             <img :src="orderBump.primary_image" :alt="orderBump.title" />
                             <div style="flex:1;">
                                 <div style="font-weight:800; font-size:13.5px;">{{ orderBump.title }}</div>
-                                <div style="font-size:12px; color:#78350f;">{{ orderBump.pitch }}</div>
+                                <div style="font-size:12px; color:var(--muted);">{{ orderBump.pitch }}</div>
                                 <div style="margin-top:4px;">
-                                    <strong style="color:#b45309; font-size:15px;">{{ formatEGP(orderBump.offer_price) }}</strong>
+                                    <strong style="color:var(--brand-orange-dark); font-size:15px;">{{ formatEGP(orderBump.offer_price) }}</strong>
                                     <span style="text-decoration:line-through; color:var(--muted); font-size:12px; margin-right:6px;">
                                         {{ formatEGP(orderBump.original_price) }}
                                     </span>
@@ -216,7 +216,7 @@
                                 <span>{{ selectedBundle?.label || 'المنتج' }}</span>
                                 <strong>{{ formatEGP(bundleTotal) }}</strong>
                             </div>
-                            <div v-if="includeBump && orderBump" class="summary-row" style="color:#b45309;">
+                            <div v-if="includeBump && orderBump" class="summary-row" style="color:var(--brand-orange-dark);">
                                 <span>+ العرض الإضافي ({{ orderBump.discount_percent }}% خصم)</span>
                                 <strong>{{ formatEGP(orderBump.offer_price) }}</strong>
                             </div>
@@ -253,7 +253,7 @@
                 <ul v-if="product.features && product.features.length" class="features-list" style="margin-bottom:16px;">
                     <li v-for="(feat, idx) in product.features" :key="idx">✔️ {{ feat }}</li>
                 </ul>
-                <p style="white-space:pre-line; color:#334155; font-size:15px;">{{ product.description }}</p>
+                <p style="white-space:pre-line; color:var(--ink); opacity:0.88; font-size:15px;">{{ product.description }}</p>
             </section>
 
             <!-- Frequently Bought Together / Cross-Sell Strip -->
@@ -289,7 +289,7 @@
                 <h2 style="font-size:20px; font-weight:900; margin-bottom:14px;">⭐ آراء عملائنا في مصر</h2>
                 <div class="reviews-grid">
                     <div v-for="(r, idx) in product.reviews" :key="idx" class="review-card">
-                        <div style="color:#f59e0b; margin-bottom:6px;">★★★★★</div>
+                        <div style="color:var(--brand-orange); margin-bottom:6px;">★★★★★</div>
                         <p style="font-size:14px; margin-bottom:10px;">"{{ r.comment }}"</p>
                         <div style="font-size:12.5px; font-weight:800; color:var(--primary-dark);">
                             {{ r.name }} — {{ r.city }} ✅ عميل موثق
@@ -326,18 +326,18 @@
                 <template v-if="upsellOffer && !upsellDone">
                     <div style="text-align:center; margin-bottom:16px;">
                         <span class="status-pill pill-success" style="font-size:13px;">✅ تم تسجيل طلبك رقم {{ createdOrder.order_number }} بنجاح!</span>
-                        <h2 style="font-size:22px; font-weight:900; margin-top:10px; color:#b45309;">
+                        <h2 style="font-size:22px; font-weight:900; margin-top:10px; color:var(--brand-orange-dark);">
                             🎁 انتظر! عرض حصري لمرة واحدة فقط
                         </h2>
                         <p style="font-size:14px; color:var(--muted);">{{ upsellOffer.pitch }}</p>
                     </div>
 
-                    <div style="display:flex; gap:14px; align-items:center; background:#fffbeb; border:2px dashed #f59e0b; border-radius:16px; padding:14px; margin-bottom:18px;">
+                    <div style="display:flex; gap:14px; align-items:center; background:var(--brand-cream); border:2px dashed var(--brand-orange); border-radius:16px; padding:14px; margin-bottom:18px;">
                         <img :src="upsellOffer.primary_image" style="width:92px; height:92px; border-radius:12px; object-fit:cover;" />
                         <div>
                             <div style="font-weight:900; font-size:15px;">{{ upsellOffer.title }}</div>
                             <div style="margin-top:6px;">
-                                <strong style="font-size:22px; color:#b45309;">{{ formatEGP(upsellOffer.offer_price) }}</strong>
+                                <strong style="font-size:22px; color:var(--brand-orange-dark);">{{ formatEGP(upsellOffer.offer_price) }}</strong>
                                 <span style="text-decoration:line-through; color:var(--muted); margin-right:8px;">
                                     {{ formatEGP(upsellOffer.original_price) }}
                                 </span>

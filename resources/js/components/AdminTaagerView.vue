@@ -4,7 +4,7 @@
         <div v-if="!store.adminToken" style="max-width:440px; margin:40px auto;">
             <div class="card" style="padding:30px;">
                 <div style="text-align:center; margin-bottom:20px;">
-                    <div style="font-size:44px; margin-bottom:6px;">🔐</div>
+                    <img src="/images/brand/panda-3d-ar-dark.png" alt="باندا" style="height:56px; margin:0 auto 12px;" />
                     <h1 style="font-size:22px; font-weight:900;">تسجيل دخول لوحة الإدارة</h1>
                     <p style="font-size:13px; color:var(--muted);">هذه الصفحة محمية بالكامل ومخصصة لمدير متجر باندا فقط</p>
                 </div>
@@ -71,13 +71,13 @@
         <!-- TAB 1: Taager Egypt Integration -->
         <div v-if="tab === 'taager'">
             <!-- Native Laravel WooCommerce Bridge Card (Zero WordPress Needed!) -->
-            <div class="card" style="border:2px solid var(--primary); background:linear-gradient(135deg, #f0fdfa, #ffffff);">
+            <div class="card" style="border:2px solid var(--brand-orange); background:linear-gradient(135deg, var(--brand-cream-light), #ffffff);">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
                     <div>
-                        <h2 style="font-size:20px; font-weight:900; color:var(--primary-dark);">
+                        <h2 style="font-size:20px; font-weight:900; color:var(--brand-charcoal);">
                             ⚡ جسر ربط ووكوميرس المدمج في Laravel (بدون WordPress!)
                         </h2>
-                        <p style="font-size:13.5px; color:#334155;">
+                        <p style="font-size:13.5px; color:var(--muted);">
                             متجرك الآن يتكلم نفس بروتوكول WooCommerce REST API v3 + OAuth Auth اللي بيطلبه تاجر في صفحة <strong>ربط المتجر (ووكوميرس)</strong>.
                         </p>
                     </div>
@@ -101,7 +101,7 @@
                     </div>
                 </div>
 
-                <div style="background:#0f172a; color:#e2e8f0; padding:12px 14px; border-radius:12px; font-size:12.5px; direction:ltr; text-align:left;">
+                <div style="background:var(--brand-charcoal); color:var(--brand-cream); padding:12px 14px; border-radius:12px; font-size:12.5px; direction:ltr; text-align:left;">
                     <div><strong>Store URL (لصقه في تاجر):</strong> {{ wcBridge.store_url }}</div>
                     <div><strong>WC OAuth Authorize Endpoint:</strong> {{ wcBridge.auth_url }}</div>
                     <div><strong>WC REST API v3 Base:</strong> {{ wcBridge.wp_json_url }}</div>
@@ -116,17 +116,17 @@
             </div>
 
             <!-- Automatic Daily Sync (Cron Job) Card -->
-            <div class="card" style="border:1.5px solid #0284c7; background:#f0f9ff;">
+            <div class="card" style="border:1.5px solid var(--border); background:var(--brand-cream-light);">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
                     <div>
-                        <h3 style="font-size:17px; font-weight:900; color:#0369a1;">⏰ السحب التلقائي اليومي لمنتجات تاجر (Daily Auto-Sync)</h3>
-                        <p style="font-size:13px; color:#334155;">يعمل تلقائياً يومياً الساعة 3:00 صباحاً بتوقيت القاهرة عبر Laravel Scheduler أو Hostinger Cron Job</p>
+                        <h3 style="font-size:17px; font-weight:900; color:var(--brand-charcoal);">⏰ السحب التلقائي اليومي لمنتجات تاجر (Daily Auto-Sync)</h3>
+                        <p style="font-size:13px; color:var(--muted);">يعمل تلقائياً يومياً الساعة 3:00 صباحاً بتوقيت القاهرة عبر Laravel Scheduler أو Hostinger Cron Job</p>
                     </div>
                     <button type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="runAction('/api/admin/taager/sync/all')">
                         🚀 سحب كل المنتجات الآن
                     </button>
                 </div>
-                <div style="background:#0f172a; color:#e2e8f0; padding:10px 12px; border-radius:10px; font-size:12px; direction:ltr; text-align:left; word-break:break-all;">
+                <div style="background:var(--brand-charcoal); color:var(--brand-cream); padding:10px 12px; border-radius:10px; font-size:12px; direction:ltr; text-align:left; word-break:break-all;">
                     <div><strong>Hostinger Cron URL (Daily):</strong> {{ settings.cron_url }}</div>
                     <div style="margin-top:4px;"><strong>Laravel Scheduler Command:</strong> * * * * * php artisan schedule:run &gt;&gt; /dev/null 2&gt;&amp;1</div>
                 </div>
