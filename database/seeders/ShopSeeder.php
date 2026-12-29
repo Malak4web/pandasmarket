@@ -57,7 +57,6 @@ class ShopSeeder extends Seeder
             ['taager_id' => '4', 'name' => 'الصحة والجمال', 'slug' => 'health-beauty', 'icon' => '✨', 'description' => 'منتجات العناية الشخصية والجمال الأصلية', 'sort_order' => 3],
             ['taager_id' => '5', 'name' => 'المنزل', 'slug' => 'home', 'icon' => '🏠', 'description' => 'أدوات منزلية ذكية توفر وقتك ومجهودك', 'sort_order' => 4],
             ['taager_id' => '3', 'name' => 'منتجات ترفيهية', 'slug' => 'entertainment', 'icon' => '🎮', 'description' => 'منتجات ترفيهية وهدايا مميزة للجميع', 'sort_order' => 5],
-            ['taager_id' => '11', 'name' => 'عروض التوفير', 'slug' => 'deals', 'icon' => '🔥', 'description' => 'أقوى العروض والباقات بأسعار جملة', 'sort_order' => 6],
         ];
 
         $cats = [];
@@ -305,7 +304,7 @@ class ShopSeeder extends Seeder
             [
                 'taager_product_id' => '25610',
                 'taager_sku' => 'EG010815CARVAC',
-                'category_id' => $cats['deals']->id,
+                'category_id' => $cats['home']->id,
                 'title' => 'مكنسة سيارة ومنزل لاسلكية 3 في 1 بشفط جبار وشحن Type-C',
                 'slug' => 'cordless-car-vacuum-3in1',
                 'short_pitch' => 'نظّف عربيتك والكيبورد والكنب في دقيقة واحدة بدون أسلاك — شفط قوي + منفاخ هواء في جهاز بحجم كف اليد!',

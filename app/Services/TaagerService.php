@@ -217,10 +217,9 @@ class TaagerService
                 '3' => '🎮', // منتجات ترفيهية
                 '4' => '✨', // الصحه والجمال
                 '5' => '🏠', // المنزل
-                '11' => '📦', // تاجر جملة
             ];
 
-            // Pass 1: Upsert all active EGY categories (excluding test category 838)
+            // Pass 1: Upsert all active EGY categories (excluding test 838 & wholesale 11)
             $syncedTaagerIds = [];
             $parentMap = []; // taager_id => direct taager_parent_id
 
@@ -229,7 +228,7 @@ class TaagerService
                 $country = (string) ($row['country'] ?? 'EGY');
                 $active = (bool) ($row['active'] ?? true);
 
-                if ($taagerId === '' || $taagerId === '838' || !$active || ($country !== '' && strtoupper($country) !== 'EGY')) {
+                if ($taagerId === '' || !$active || ($country !== '' && strtoupper($country) !== 'EGY')) {
                     continue;
                 }
 
@@ -238,13 +237,10 @@ class TaagerService
                     ? trim((string) ($nameObj['ar'] ?? $nameObj['en'] ?? ''))
                     : trim((string) ($row['arabicName'] ?? $row['name'] ?? $row['title'] ?? ''));
 
-                if ($name === '' || str_contains($name, 'اختبار')) {
-                    continue;
-                }
-
                 $ancestors = is_array($row['ancestorCategoryIds'] ?? null) ? $row['ancestorCategoryIds'] : [];
                 $directParentTaagerId = count($ancestors) > 0 ? (string) end($ancestors) : null;
-                if ($directParentTaagerId === '838') {
+
+                if ($name === '' || $this->isExcludedCategory($taagerId, $name, $ancestors, $directParentTaagerId)) {
                     continue;
                 }
 
@@ -663,7 +659,6 @@ class TaagerService
             '3' => '🎮',
             '4' => '✨',
             '5' => '🏠',
-            '11' => '📦',
         ];
 
         $syncedTaagerIds = [];
@@ -674,7 +669,7 @@ class TaagerService
             $country = (string) ($row['country'] ?? 'EGY');
             $active = (bool) ($row['active'] ?? true);
 
-            if ($taagerId === '' || $taagerId === '838' || !$active || ($country !== '' && strtoupper($country) !== 'EGY')) {
+            if ($taagerId === '' || !$active || ($country !== '' && strtoupper($country) !== 'EGY')) {
                 continue;
             }
 
@@ -683,16 +678,12 @@ class TaagerService
                 ? trim((string) ($nameObj['ar'] ?? $nameObj['en'] ?? ''))
                 : trim((string) ($row['arabicName'] ?? $row['name'] ?? $row['title'] ?? ''));
 
-            if ($name === '' || str_contains($name, 'اختبار')) {
-                continue;
-            }
-
             $ancestors = is_array($row['ancestorCategoryIds'] ?? null) ? $row['ancestorCategoryIds'] : [];
             $directParentTaagerId = isset($row['parentId']) && $row['parentId'] !== '' && $row['parentId'] !== null
                 ? (string) $row['parentId']
                 : (count($ancestors) > 0 ? (string) end($ancestors) : null);
 
-            if ($directParentTaagerId === '838') {
+            if ($name === '' || $this->isExcludedCategory($taagerId, $name, $ancestors, $directParentTaagerId)) {
                 continue;
             }
 
@@ -1224,6 +1215,25 @@ class TaagerService
             if (str_contains($name, $g)) return 105;
         }
         return 100;
+    }
+
+    protected function isExcludedCategory(string $taagerId, string $name, array $ancestors = [], ?string $parentId = null): bool
+    {
+        $excludedIds = ['838', '11', '135', '475'];
+        if (in_array($taagerId, $excludedIds, true)) {
+            return true;
+        }
+        if ($parentId !== null && in_array($parentId, $excludedIds, true)) {
+            return true;
+        }
+        foreach ($ancestors as $anc) {
+            if (in_array((string) $anc, $excludedIds, true)) {
+                return true;
+            }
+        }
+        return str_contains($name, 'اختبار')
+            || str_contains($name, 'تاجر جملة')
+            || str_contains($name, 'تاجر جمله');
     }
 
     protected function uniqueCatSlug(string $name, string $taagerId): string

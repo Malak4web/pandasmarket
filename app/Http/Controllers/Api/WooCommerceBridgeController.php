@@ -579,14 +579,17 @@ HTML;
     public function createWebhook(Request $request): JsonResponse
     {
         if (!$this->authenticateWc($request)) return $this->unauthorized();
-        $wh = WcWebhook::create([
-            'name' => (string) $request->input('name', 'Taager Webhook'),
-            'status' => (string) $request->input('status', 'active'),
-            'topic' => (string) $request->input('topic', 'order.created'),
-            'delivery_url' => (string) $request->input('delivery_url', ''),
-            'secret' => (string) $request->input('secret', Str::random(32)),
-            'api_version' => (string) $request->input('api_version', 'wp_api_v3'),
-        ]);
+        $topic = (string) $request->input('topic', 'order.created');
+        $deliveryUrl = (string) $request->input('delivery_url', '');
+        $wh = WcWebhook::updateOrCreate(
+            ['topic' => $topic, 'delivery_url' => $deliveryUrl],
+            [
+                'name' => (string) $request->input('name', 'Taager Webhook'),
+                'status' => (string) $request->input('status', 'active'),
+                'secret' => (string) $request->input('secret', Str::random(32)),
+                'api_version' => (string) $request->input('api_version', 'wp_api_v3'),
+            ]
+        );
 
         // Real WooCommerce pings delivery_url with webhook_id upon creation
         if (!empty($wh->delivery_url)) {

@@ -294,7 +294,12 @@ class WooCommerceBridgeService
      */
     public function dispatchOrderWebhook(string $topic, Order $order): int
     {
-        $webhooks = WcWebhook::where('status', 'active')->where('topic', $topic)->get();
+        $webhooks = WcWebhook::where('status', 'active')
+            ->where('topic', $topic)
+            ->orderByDesc('id')
+            ->get()
+            ->unique('delivery_url')
+            ->values();
         if ($webhooks->isEmpty()) {
             return 0;
         }

@@ -18,8 +18,14 @@ class ShopController extends Controller
     {
         $settings = TaagerSetting::current();
 
-        // Build clean category tree with recursive product counts
+        // Build clean category tree with recursive product counts (always excluding wholesale category)
         $allCats = Category::where('is_active', true)
+            ->where(function ($q) {
+                $q->whereNull('taager_id')
+                    ->orWhereNotIn('taager_id', ['11', '135', '475']);
+            })
+            ->where('name', 'not like', '%تاجر جملة%')
+            ->where('name', 'not like', '%تاجر جمله%')
             ->withCount(['products' => fn ($q) => $q->where('is_active', true)])
             ->orderBy('sort_order')
             ->orderBy('name')
