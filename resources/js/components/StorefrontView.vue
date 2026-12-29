@@ -263,7 +263,7 @@
         <!-- 5. Mid-Page Dual Conversion Promo Bento Banners (Nano Banana Ads) -->
         <section class="promo-bento-grid">
             <div class="promo-bento-card" @click="scrollToCatalog">
-                <img src="/images/campaigns/promo-bundles.jpg" alt="عروض الكميات" class="promo-bento-bg" loading="lazy" />
+                <img src="/images/campaigns/promo-bundles.jpg?v=2" alt="عروض الكميات" class="promo-bento-bg" loading="lazy" />
                 <div class="promo-bento-scrim"></div>
                 <div class="promo-bento-content">
                     <span class="promo-kicker">🎁 عروض التوفير الذكية</span>
@@ -428,37 +428,37 @@ const pauseSlider = ref(false);
 const heroSlides = [
     {
         id: 'electronics',
-        image: '/images/campaigns/banner-electronics.jpg',
-        pill: '⚡ عروض الإلكترونيات الذكية',
-        badge: 'خصم حتى 30% 🔥',
-        titleStart: 'تكنولوجيا ذكية',
+        image: '/images/campaigns/banner-electronics.jpg?v=2',
+        pill: '⚡ إلكترونيات وإكسسوارات ذكية',
+        badge: 'تريند باندا 🔥',
+        titleStart: 'أجهزة ذكية',
         titleHighlight: 'على ذوقك',
         titleEnd: 'بأقوى سعر في مصر',
-        subtitle: 'ساعات Ultra 9 Pro بشاشة AMOLED وسماعات AirPods Pro بعزل ضوضاء حقيقي — معاينة كاملة قبل الدفع.',
+        subtitle: 'شواحن لاسلكية 3×1، حوامل مغناطيسية، أجهزة مساج للعين وكشافات رحلات — معاينة كاملة قبل الدفع.',
         ctaText: 'تسوق الإلكترونيات الآن ⚡',
         categorySlug: 'electronics',
     },
     {
         id: 'home',
-        image: '/images/campaigns/banner-home.jpg',
-        pill: '🏠 أجهزة المنزل الذكية',
+        image: '/images/campaigns/banner-home.jpg?v=2',
+        pill: '🏠 أدوات المنزل والمطبخ الذكي',
         badge: 'شحن مجاني +999 ج.م',
         titleStart: 'جهّز بيتك',
-        titleHighlight: 'بأحدث الأجهزة',
+        titleHighlight: 'بأحدث الاختراعات',
         titleEnd: 'مع ضمان 14 يوم',
-        subtitle: 'دفايات سيراميك موفرة، كبة ستانلس 3 لتر، ومكانس لاسلكية للسيارة والمنزل — توصيل لباب البيت.',
+        subtitle: 'مقلاة كهربائية 4 قوالب، شوايات رحلات محمولة، ومنظمات مطبخ ذكية — توصيل سريع لباب البيت.',
         ctaText: 'اكتشف عروض المنزل 🏠',
         categorySlug: 'home',
     },
     {
         id: 'lifestyle',
-        image: '/images/campaigns/banner-fashion-beauty.jpg',
-        pill: '✨ موضة • جمال • ترفيه',
-        badge: 'وفر 20% مع الكميات',
+        image: '/images/campaigns/banner-fashion-beauty.jpg?v=2',
+        pill: '✨ جمال • عناية • ألعاب وترفيه',
+        badge: 'وفر 16% مع الكميات',
         titleStart: 'كل اللي تحبه',
         titleHighlight: 'في سلة واحدة',
-        titleEnd: 'من باندا مصر',
-        subtitle: 'جاكيت الشبح الشتوي، فرشاة التصفيف 5 في 1، وأجهزة الألعاب 4K — اطلب في خطوة واحدة وادفع عند الاستلام.',
+        titleEnd: 'مع باندا مصر',
+        subtitle: 'مجففات Smart Fold، معقم UV، وألعاب تنمية مهارات وهدايا — اطلب في خطوة واحدة وادفع عند الاستلام.',
         ctaText: 'تصفح كل العروض 🔥',
         categorySlug: '',
     },
@@ -481,11 +481,11 @@ function handleSlideAction(slide) {
 
 // Visual 3D Categories Showcase (maps live API categories to Nano Banana 3D renders)
 const categoryVisualPresets = [
-    { slug: 'electronics', name: 'إلكترونيات', subtitle: 'ساعات ذكية وسماعات ANC', image: '/images/campaigns/cat-electronics.jpg', badge: 'الأكثر مبيعاً' },
-    { slug: 'clothing', name: 'ملابس', subtitle: 'جاكيتات وموديلات شتوية', image: '/images/campaigns/cat-clothing.jpg', badge: 'تريند 🔥' },
-    { slug: 'health-beauty', name: 'الصحة والجمال', subtitle: 'تصفيف وعناية شخصية', image: '/images/campaigns/cat-beauty.jpg', badge: 'جديد ✨' },
-    { slug: 'home', name: 'المنزل', subtitle: 'دفايات وأدوات مطبخ ذكية', image: '/images/campaigns/cat-home.jpg', badge: 'خصم 28%' },
-    { slug: 'entertainment', name: 'منتجات ترفيهية', subtitle: 'ألعاب ريترو وهدايا 4K', image: '/images/campaigns/cat-entertainment.jpg', badge: 'هدايا 🎮' },
+    { slug: 'electronics', name: 'إلكترونيات', subtitle: 'شواحن ذكية وإكسسوارات تريند', image: '/images/campaigns/cat-electronics.jpg', badge: 'الأكثر مبيعاً' },
+    { slug: 'clothing', name: 'ملابس', subtitle: 'شنط وإكسسوارات وأدوات عملية', image: '/images/campaigns/cat-clothing.jpg', badge: 'تريند 🔥' },
+    { slug: 'health-beauty', name: 'الصحة والجمال', subtitle: 'عناية بالبشرة والشعر واللياقة', image: '/images/campaigns/cat-beauty.jpg', badge: 'جديد ✨' },
+    { slug: 'home', name: 'المنزل', subtitle: 'أدوات مطبخ وتنظيم ذكية', image: '/images/campaigns/cat-home.jpg', badge: 'عروض 🔥' },
+    { slug: 'entertainment', name: 'منتجات ترفيهية', subtitle: 'ألعاب أطفال وهدايا ورحلات', image: '/images/campaigns/cat-entertainment.jpg', badge: 'هدايا 🎮' },
 ];
 
 const visualCategoryCards = computed(() => {

@@ -154,7 +154,7 @@
         <!-- 5. Swipeable Nano Banana Conversion Ads -->
         <section class="m-promo-rail">
             <div class="m-promo-card" @click="scrollToCatalog">
-                <img src="/images/campaigns/promo-bundles.jpg" alt="عروض الكميات" />
+                <img src="/images/campaigns/promo-bundles.jpg?v=2" alt="عروض الكميات" />
                 <div class="m-promo-scrim"></div>
                 <div class="m-promo-body">
                     <span class="m-promo-tag">🎁 عروض الكميات</span>
@@ -311,34 +311,34 @@ const storyCategories = computed(() => {
 const heroSlides = [
     {
         id: 'electronics',
-        image: '/images/campaigns/banner-electronics.jpg',
-        pill: '⚡ عروض الإلكترونيات',
-        badge: 'خصم 30%',
-        titleStart: 'تكنولوجيا ذكية',
+        image: '/images/campaigns/banner-electronics.jpg?v=2',
+        pill: '⚡ إلكترونيات تريند',
+        badge: 'أقوى سعر 🔥',
+        titleStart: 'أجهزة ذكية',
         titleHighlight: 'على ذوقك',
-        subtitle: 'ساعات Ultra 9 Pro وسماعات ANC — معاينة قبل الدفع',
+        subtitle: 'شواحن 3×1، حوامل مغناطيسية ومساج للعين — معاينة قبل الدفع',
         cta: 'تسوق الآن ⚡',
         categorySlug: 'electronics',
     },
     {
         id: 'home',
-        image: '/images/campaigns/banner-home.jpg',
-        pill: '🏠 أجهزة المنزل',
+        image: '/images/campaigns/banner-home.jpg?v=2',
+        pill: '🏠 المنزل والمطبخ',
         badge: 'شحن مجاني',
         titleStart: 'جهّز بيتك',
-        titleHighlight: 'بأقوى العروض',
-        subtitle: 'دفايات سيراميك وكبة ستانلس بضمان 14 يوم',
+        titleHighlight: 'بأحدث الاختراعات',
+        subtitle: 'مقلاة كهربائية 4 قوالب وشوايات رحلات بضمان 14 يوم',
         cta: 'اكتشف المنزل 🏠',
         categorySlug: 'home',
     },
     {
         id: 'lifestyle',
-        image: '/images/campaigns/banner-fashion-beauty.jpg',
-        pill: '✨ موضة وترفيه',
-        badge: 'وفر 20%',
+        image: '/images/campaigns/banner-fashion-beauty.jpg?v=2',
+        pill: '✨ جمال وترفيه',
+        badge: 'وفر 16%',
         titleStart: 'كل اللي تحبه',
         titleHighlight: 'في سلة واحدة',
-        subtitle: 'جاكيت الشبح، فرشاة 5×1، وأجهزة ألعاب 4K',
+        subtitle: 'مجفف Smart Fold، معقم UV وألعاب أطفال ذكية',
         cta: 'تصفح الكل 🔥',
         categorySlug: '',
     },
