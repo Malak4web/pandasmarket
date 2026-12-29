@@ -43,6 +43,8 @@ class TaagerService
             'Content-Type' => 'application/json',
             'Accept-Language' => 'ar',
             'country' => $this->settings->country_code ?: 'EGY',
+            'platform' => 'web',
+            'version' => '1.0.0',
         ];
 
         if (!empty($this->settings->taager_id)) {
@@ -353,6 +355,12 @@ class TaagerService
                 }
 
                 $fee = (float) ($row['shippingRevenue'] ?? $row['shippingCost'] ?? $row['shippingFee'] ?? $row['revenue'] ?? $this->defaultEgyptShippingFee($name));
+
+                if ($provId !== '') {
+                    Governorate::where('taager_province_id', $provId)
+                        ->where('name', '!=', $name)
+                        ->update(['taager_province_id' => null]);
+                }
 
                 Governorate::updateOrCreate(
                     ['name' => $name],
@@ -1032,23 +1040,28 @@ class TaagerService
         }
 
         $payload = [
-            'country' => $this->settings->country_code ?: 'EGY',
+            'products' => $productLegacyIds,
+            'productIds' => $productIds,
+            'productQuantities' => $productQuantities,
+            'productPrices' => $productPrices,
+            'merchantOrderPreferences' => [
+                'isFreeShippingPreferred' => false,
+                'isProfitDiscountPreferred' => false,
+                'preferredProfitDiscountPercentage' => 0,
+            ],
             'receiverName' => $order->customer_name,
-            'phoneNumber' => $this->normalizeEgyptPhone($order->customer_phone),
-            'phoneNumber2' => $order->customer_alt_phone ? $this->normalizeEgyptPhone($order->customer_alt_phone) : '',
             'province' => $province,
             'streetName' => $order->address,
+            'phoneNumber' => $this->normalizeEgyptPhone($order->customer_phone),
+            'phoneNumber2' => $order->customer_alt_phone ? $this->normalizeEgyptPhone($order->customer_alt_phone) : '',
             'notes' => trim(($order->notes ? $order->notes . ' | ' : '') . 'Panda Order: ' . $order->order_number),
             'orderSource' => [
                 'pageName' => 'Panda Shop Egypt',
                 'pageUrl' => rtrim((string) config('app.url', 'https://pandasmarket.com'), '/'),
             ],
-            'cashOnDelivery' => (float) $order->total,
             'orderProfit' => $orderProfit,
-            'products' => $productLegacyIds,
-            'productIds' => $productIds,
-            'productQuantities' => $productQuantities,
-            'productPrices' => $productPrices,
+            'cashOnDelivery' => (float) $order->total,
+            'isUtmAttributedOrder' => false,
         ];
 
         try {
