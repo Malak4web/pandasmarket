@@ -137,9 +137,9 @@
                                         </span>
                                     </div>
                                 </div>
-                                <div style="text-align:left;">
-                                    <strong style="font-size:18px; color:var(--primary-dark);">{{ formatEGP(b.total_price) }}</strong>
-                                    <div v-if="b.free_shipping" style="font-size:11.5px; color:var(--success); font-weight:900;">
+                                <div style="text-align:left; flex-shrink:0; white-space:nowrap;">
+                                    <strong style="font-size:17px; color:var(--primary-dark); white-space:nowrap;">{{ formatEGP(b.total_price) }}</strong>
+                                    <div v-if="b.free_shipping" style="font-size:11px; color:var(--success); font-weight:900; white-space:nowrap;">
                                         + شحن مجاني 🚚
                                     </div>
                                 </div>
@@ -335,12 +335,12 @@
             <!-- Sticky Mobile Bottom CTA -->
             <div class="sticky-mobile-cta">
                 <div>
-                    <div style="font-size:11px; color:var(--muted);">
+                    <div style="font-size:11.5px; color:var(--ink); opacity:0.75; font-weight:700;">
                         {{ formatEGP(bundleTotal) }} {{ effectiveShipping === 0 ? '+ شحن مجاني' : `+ ${formatEGP(effectiveShipping)} شحن` }}
                     </div>
                     <strong style="font-size:17px; color:var(--primary-dark);">الإجمالي: {{ formatEGP(grandTotal) }}</strong>
                 </div>
-                <button class="btn btn-cta" style="padding:11px 22px; font-size:15px;" @click="scrollToForm">
+                <button class="btn btn-cta" style="padding:10px 20px; font-size:14.5px; flex-shrink:0;" @click="scrollToForm">
                     اطلب الآن ⚡
                 </button>
             </div>

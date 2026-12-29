@@ -391,24 +391,27 @@
 .m-hero-card-top {
     display: flex;
     align-items: center;
-    gap: 6px;
+    flex-wrap: nowrap;
+    gap: 5px;
     margin-bottom: 6px;
 }
 .m-hero-pill {
     background: rgba(255, 241, 218, 0.14);
     border: 1px solid rgba(255, 241, 218, 0.25);
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 700;
-    padding: 2px 8px;
+    padding: 3px 8px;
     border-radius: 999px;
+    white-space: nowrap;
 }
 .m-hero-disc {
     background: var(--brand-orange);
     color: var(--brand-charcoal);
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 900;
-    padding: 2px 8px;
+    padding: 3px 8px;
     border-radius: 999px;
+    white-space: nowrap;
 }
 .m-hero-card-body h2 {
     font-family: 'Tajawal', sans-serif;
@@ -454,22 +457,24 @@
 
 /* 3. Horizontal Trust Pills */
 .m-trust-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 7px;
     padding: 0 14px;
 }
 
 .m-trust-pill {
-    flex-shrink: 0;
     background: #fff;
     border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 5px 10px;
+    border-radius: 12px;
+    padding: 7px 10px;
     font-size: 11px;
     font-weight: 700;
     color: var(--ink);
+    text-align: center;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .m-trust-pill-orange {
     background: var(--brand-cream);
@@ -604,7 +609,7 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: left center;
+    object-position: left top;
 }
 .m-promo-scrim {
     position: absolute;
@@ -656,21 +661,22 @@
 }
 
 .m-sort-chips {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
     gap: 6px;
     padding-bottom: 12px;
 }
 
 .m-sort-chip {
-    flex-shrink: 0;
     background: #fff;
     border: 1.5px solid var(--border);
-    border-radius: 999px;
-    padding: 5px 11px;
-    font-size: 12px;
-    font-weight: 700;
+    border-radius: 11px;
+    padding: 7px 4px;
+    font-size: 11.5px;
+    font-weight: 800;
     color: var(--ink);
+    text-align: center;
+    white-space: nowrap;
     cursor: pointer;
 }
 .m-sort-chip.active {

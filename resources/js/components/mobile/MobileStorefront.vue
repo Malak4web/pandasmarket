@@ -1,15 +1,6 @@
 <template>
     <div class="m-app-feed">
-        <!-- 1. Panda Welcome Card (Mobile Mascot Greeting) -->
-        <section class="m-panda-welcome">
-            <img src="/images/brand/panda-3d-avatar.png" alt="باندا" />
-            <div>
-                <strong>🐼 أهلاً بك في باندا مصر</strong>
-                <span>أسعار واضحة + معاينة كاملة قبل الدفع</span>
-            </div>
-        </section>
-
-        <!-- 2. Instagram-Style 3D Category Stories Strip -->
+        <!-- 1. Instagram-Style 3D Category Stories Strip -->
         <section class="m-stories-strip" aria-label="الأقسام السريعة">
             <button
                 type="button"
@@ -288,10 +279,10 @@ const activeSlide = ref(0);
 const carouselEl = ref(null);
 
 const sortOptions = [
-    { value: 'featured', label: '🔥 الأكثر مبيعاً' },
-    { value: 'newest', label: '✨ الأحدث' },
-    { value: 'price_asc', label: '💰 الأرخص' },
-    { value: 'price_desc', label: '💎 الأعلى' },
+    { value: 'featured', label: 'الأكثر مبيعاً' },
+    { value: 'newest', label: 'الأحدث' },
+    { value: 'price_asc', label: 'الأرخص' },
+    { value: 'price_desc', label: 'الأعلى' },
 ];
 
 const storyCategories = computed(() => {
