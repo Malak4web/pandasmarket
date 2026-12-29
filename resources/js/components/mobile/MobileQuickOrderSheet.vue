@@ -1,0 +1,199 @@
+<template>
+    <div
+        v-if="product"
+        class="m-sheet-backdrop"
+        @click.self="closeSheet"
+    >
+        <div class="m-bottom-sheet m-quick-sheet">
+            <div class="m-sheet-handle"></div>
+
+            <!-- Header Product Preview -->
+            <div class="m-quick-prod">
+                <img :src="product.primary_image" :alt="product.title" />
+                <div style="flex:1; min-width:0;">
+                    <div class="m-quick-title">{{ product.title }}</div>
+                    <div class="m-quick-price-row">
+                        <strong>{{ formatEGP(product.selling_price) }}</strong>
+                        <span v-if="product.compare_at_price > product.selling_price" class="price-old">
+                            {{ formatEGP(product.compare_at_price) }}
+                        </span>
+                    </div>
+                    <button type="button" class="m-link-btn" @click="openFullPage">
+                        عرض كل التفاصيل والصور ↗
+                    </button>
+                </div>
+                <button type="button" class="m-sheet-close" @click="closeSheet">✕</button>
+            </div>
+
+            <!-- Variant Pills -->
+            <div v-if="product.variants && product.variants.length" style="margin-bottom:12px;">
+                <div class="m-mini-label">اختر المقاس / اللون:</div>
+                <div class="variant-pills" style="margin:6px 0 0;">
+                    <button
+                        v-for="(v, i) in product.variants"
+                        :key="i"
+                        type="button"
+                        class="variant-pill"
+                        :class="{ active: selectedVariant === v.label }"
+                        @click="selectedVariant = v.label"
+                    >
+                        {{ v.label }}
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tiered Bundle Selector -->
+            <div style="margin-bottom:12px;">
+                <div class="m-mini-label">🎁 اختر العرض (كل ما زودت وفرت أكتر):</div>
+                <div class="m-bundle-pills">
+                    <button
+                        v-for="b in bundles"
+                        :key="b.qty"
+                        type="button"
+                        class="m-bundle-chip"
+                        :class="{ active: selectedQty === b.qty }"
+                        @click="selectedQty = b.qty"
+                    >
+                        <span v-if="b.tag" class="m-bundle-tag">{{ b.tag }}</span>
+                        <strong>{{ b.label }}</strong>
+                        <span>{{ formatEGP(b.total) }}</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 15-Second COD Form -->
+            <form @submit.prevent="submitQuickOrder" class="m-quick-form">
+                <div class="m-quick-row">
+                    <input v-model="form.customer_name" class="form-control" placeholder="الاسم بالكامل *" required />
+                    <input v-model="form.customer_phone" type="tel" class="form-control" placeholder="الموبايل (01xxxxxxxxx) *" required />
+                </div>
+                <div class="m-quick-row">
+                    <select v-model="form.governorate_id" class="form-control" required>
+                        <option value="" disabled>اختر المحافظة *</option>
+                        <option v-for="g in store.governorates" :key="g.id" :value="g.id">
+                            {{ g.name }} ({{ formatEGP(g.shipping_fee) }})
+                        </option>
+                    </select>
+                    <input v-model="form.address" class="form-control" placeholder="العنوان بالتفصيل *" required />
+                </div>
+
+                <div class="m-quick-summary">
+                    <div>
+                        <span>الشحن:</span>
+                        <strong :style="{ color: shippingFee === 0 ? 'var(--success)' : '' }">
+                            {{ shippingFee === 0 ? 'مجاني 🎉' : formatEGP(shippingFee) }}
+                        </strong>
+                    </div>
+                    <div class="m-quick-total">
+                        <span>الإجمالي عند الاستلام:</span>
+                        <strong>{{ formatEGP(grandTotal) }}</strong>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-cta btn-block" :disabled="submitting">
+                    {{ submitting ? 'جاري تأكيد طلبك...' : `✅ تأكيد الطلب الآن — ${formatEGP(grandTotal)}` }}
+                </button>
+                <div class="m-quick-trust">
+                    💵 الدفع كاش للمندوب بعد المعاينة الكاملة • 🛡️ ضمان 14 يوم
+                </div>
+            </form>
+        </div>
+    </div>
+</template>
+
+<script setup>
+import { ref, computed, watch } from 'vue';
+import { store, navigate, notify, apiRequest, formatEGP } from '../../store';
+
+const product = computed(() => store.quickOrderProduct);
+const selectedVariant = ref('');
+const selectedQty = ref(1);
+const submitting = ref(false);
+
+const form = ref({
+    customer_name: '',
+    customer_phone: '',
+    governorate_id: '',
+    address: '',
+});
+
+const bundles = computed(() => {
+    const p = product.value;
+    if (!p) return [];
+    if (Array.isArray(p.bundle_offers) && p.bundle_offers.length) {
+        return p.bundle_offers.map(b => ({
+            qty: b.qty,
+            label: b.qty === 1 ? 'قطعة' : (b.qty === 2 ? 'قطعتين (-12%)' : '3 قطع (-20%)'),
+            tag: b.qty === 2 ? 'الأكثر طلباً' : (b.qty === 3 ? 'شحن مجاني' : ''),
+            total: Number(b.total_price),
+            freeShipping: Boolean(b.free_shipping),
+        }));
+    }
+    const price = Number(p.selling_price || 0);
+    return [
+        { qty: 1, label: 'قطعة', tag: '', total: price, freeShipping: false },
+        { qty: 2, label: 'قطعتين (-12%)', tag: 'الأكثر طلباً', total: Math.ceil((price * 2 * 0.88) / 5) * 5, freeShipping: false },
+        { qty: 3, label: '3 قطع (-20%)', tag: 'شحن مجاني', total: Math.ceil((price * 3 * 0.80) / 5) * 5, freeShipping: true },
+    ];
+});
+
+const activeBundle = computed(() => bundles.value.find(b => b.qty === selectedQty.value) || bundles.value[0]);
+const selectedGov = computed(() => store.governorates.find(g => g.id === Number(form.value.governorate_id)));
+
+const shippingFee = computed(() => {
+    if (!activeBundle.value) return 95;
+    if (activeBundle.value.freeShipping) return 0;
+    if (activeBundle.value.total >= Number(store.storeInfo.free_shipping_threshold || 999)) return 0;
+    return Number(selectedGov.value?.shipping_fee ?? 95);
+});
+
+const grandTotal = computed(() => (activeBundle.value?.total || 0) + shippingFee.value);
+
+watch(product, (p) => {
+    if (p) {
+        selectedVariant.value = p.variants?.[0]?.label || '';
+        selectedQty.value = 1;
+        if (!form.value.governorate_id && store.governorates.length) {
+            form.value.governorate_id = store.governorates[0].id;
+        }
+    }
+});
+
+function closeSheet() {
+    store.quickOrderProduct = null;
+}
+
+function openFullPage() {
+    const slug = product.value?.slug;
+    closeSheet();
+    if (slug) navigate('/p/' + slug);
+}
+
+async function submitQuickOrder() {
+    if (!product.value) return;
+    submitting.value = true;
+    try {
+        const res = await apiRequest('/api/orders', {
+            method: 'POST',
+            body: JSON.stringify({
+                ...form.value,
+                source_product_id: product.value.id,
+                items: [
+                    {
+                        product_id: product.value.id,
+                        quantity: selectedQty.value,
+                        variant_label: selectedVariant.value || null,
+                    },
+                ],
+            }),
+        });
+        notify(`تم تأكيد طلبك رقم ${res.order.order_number} بنجاح! 🎉`, 'success');
+        closeSheet();
+        navigate('/track?q=' + encodeURIComponent(res.order.order_number));
+    } catch (e) {
+        notify(e.message, 'error');
+    } finally {
+        submitting.value = false;
+    }
+}
+</script>

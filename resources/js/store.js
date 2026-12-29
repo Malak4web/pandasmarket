@@ -8,7 +8,22 @@ function loadCart() {
     }
 }
 
+function loadWishlist() {
+    try {
+        return JSON.parse(localStorage.getItem('panda_wishlist_v1') || '[]');
+    } catch {
+        return [];
+    }
+}
+
+const mobileMql = typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)') : null;
+
 export const store = reactive({
+    isMobile: mobileMql ? mobileMql.matches : false,
+    mobileCategoriesOpen: false,
+    mobileSearchOpen: false,
+    quickOrderProduct: null,
+    wishlist: loadWishlist(),
     route: parseRoute(window.location.pathname),
     loading: true,
     storeInfo: {
@@ -61,6 +76,23 @@ export function navigate(path) {
 window.addEventListener('popstate', () => {
     store.route = parseRoute(window.location.pathname);
 });
+
+if (mobileMql) {
+    mobileMql.addEventListener('change', (e) => {
+        store.isMobile = e.matches;
+    });
+}
+
+export function toggleWishlist(productId) {
+    const idx = store.wishlist.indexOf(productId);
+    if (idx === -1) {
+        store.wishlist.push(productId);
+        notify('تمت الإضافة للمفضلة ❤️', 'success');
+    } else {
+        store.wishlist.splice(idx, 1);
+    }
+    localStorage.setItem('panda_wishlist_v1', JSON.stringify(store.wishlist));
+}
 
 export function notify(message, type = 'info') {
     const id = Date.now() + Math.random();
