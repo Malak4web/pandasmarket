@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\TaagerSetting;
+use App\Services\SafkaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +17,7 @@ use Illuminate\Support\Str;
 
 class OrderController extends Controller
 {
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, SafkaService $safka): JsonResponse
     {
         $validated = $request->validate([
             'customer_name' => ['required', 'string', 'min:3', 'max:120'],
@@ -46,7 +47,7 @@ class OrderController extends Controller
         $settings = TaagerSetting::current();
         $governorate = Governorate::findOrFail($validated['governorate_id']);
 
-        $order = DB::transaction(function () use ($validated, $governorate, $settings) {
+        $order = DB::transaction(function () use ($validated, $governorate, $settings, $safka) {
             $subtotal = 0;
             $totalWholesale = 0;
             $bundleFreeShipping = false;
@@ -54,6 +55,10 @@ class OrderController extends Controller
 
             foreach ($validated['items'] as $row) {
                 $product = Product::findOrFail($row['product_id']);
+                // Live pre-order stock check with Safka if product wasn't checked in the last 10 mins
+                if ($product->taager_product_id && $safka->hasCredentials() && (!$product->synced_at || $product->synced_at->lt(now()->subMinutes(10)))) {
+                    $product = $safka->refreshProduct($product);
+                }
                 if (!$product->is_active || $product->stock <= 0) {
                     abort(422, "عذراً، المنتج ({$product->title}) غير متاح حالياً في المخزن.");
                 }
@@ -176,6 +181,12 @@ class OrderController extends Controller
             return $order->load('items');
         });
 
+        // Auto-push order directly to Safka Public API (permanent api-safka-key)
+        $safkaResult = null;
+        if ($settings->auto_push_orders && $safka->hasCredentials()) {
+            $safkaResult = $safka->pushOrder($order);
+        }
+
         $order->refresh()->load('items');
 
         // Prepare Post-Purchase 1-Click Upsell offer
@@ -184,6 +195,7 @@ class OrderController extends Controller
         return response()->json([
             'ok' => true,
             'order' => $order,
+            'safka' => $safkaResult,
             'upsell_offer' => $upsellOffer,
             'message' => 'تم استلام طلبك بنجاح! هنتواصل معاك خلال ساعات للتأكيد والشحن.',
         ], 201);

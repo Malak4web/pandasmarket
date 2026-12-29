@@ -1,0 +1,27 @@
+name: Automatic Safka Egypt Sync (Every 4 Hours)
+
+on:
+  schedule:
+    - cron: '0 */4 * * *'
+  workflow_dispatch:
+
+jobs:
+  safka-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Safka Catalog & Provinces Sync on pandasmarket.com
+        env:
+          DAILY_SYNC_CRON_URL: ${{ secrets.DAILY_SYNC_CRON_URL }}
+        run: |
+          if [ -z "$DAILY_SYNC_CRON_URL" ]; then
+            echo "DAILY_SYNC_CRON_URL secret is not set."
+            exit 1
+          fi
+          URL="${DAILY_SYNC_CRON_URL/taager-daily-sync/safka-sync}"
+          HTTP_CODE=$(curl -sS -o /tmp/sync_resp.json -w "%{http_code}" --max-time 180 "$URL")
+          echo "HTTP Status: $HTTP_CODE"
+          cat /tmp/sync_resp.json
+          echo ""
+          if [ "$HTTP_CODE" -ne 200 ]; then
+            exit 1
+          fi

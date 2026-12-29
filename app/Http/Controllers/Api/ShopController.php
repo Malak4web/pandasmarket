@@ -8,6 +8,7 @@ use App\Models\Coupon;
 use App\Models\Governorate;
 use App\Models\Product;
 use App\Models\TaagerSetting;
+use App\Services\SafkaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -154,12 +155,17 @@ class ShopController extends Controller
         ]);
     }
 
-    public function productLanding(string $slug): JsonResponse
+    public function productLanding(string $slug, SafkaService $safka): JsonResponse
     {
         $product = Product::with([
             'category:id,name,slug,icon',
             'crossSellLinks.crossSellProduct.category:id,name,slug,icon',
         ])->where('slug', $slug)->where('is_active', true)->firstOrFail();
+
+        if ($product->taager_product_id && $safka->hasCredentials() && (!$product->synced_at || $product->synced_at->lt(now()->subMinutes(30)))) {
+            $product = $safka->refreshProduct($product);
+            $product->load(['category:id,name,slug,icon', 'crossSellLinks.crossSellProduct.category:id,name,slug,icon']);
+        }
 
         $bumpLink = $product->crossSellLinks->firstWhere('type', 'bump');
         $upsellLink = $product->crossSellLinks->firstWhere('type', 'upsell');

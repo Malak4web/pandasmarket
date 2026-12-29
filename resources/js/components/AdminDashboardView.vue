@@ -64,7 +64,8 @@
             <div class="category-pills" style="margin-bottom:20px;">
                 <button class="cat-pill" :class="{ active: tab === 'orders' }" @click="tab = 'orders'">📦 الطلبات ({{ orders.length }})</button>
                 <button class="cat-pill" :class="{ active: tab === 'products' }" @click="tab = 'products'">🏷️ المنتجات ({{ products.length }})</button>
-                <button class="cat-pill" :class="{ active: tab === 'settings' }" @click="tab = 'settings'">⚙️ إعدادات المتجر</button>
+                <button class="cat-pill" :class="{ active: tab === 'safka' }" @click="tab = 'safka'">⚡ الربط مع صفقة (Safka)</button>
+                <button class="cat-pill" :class="{ active: tab === 'logs' }" @click="tab = 'logs'">📜 سجل المزامنة ({{ syncLogs.length }})</button>
             </div>
 
             <!-- TAB 1: Orders -->
@@ -130,7 +131,7 @@
                                     <div style="font-size:12px; color:var(--success); font-weight:800;">ربح: {{ formatEGP(o.total_profit) }}</div>
                                 </td>
                                 <td>
-                                    <select v-model="o.status" class="form-control" style="width:auto; padding:6px 10px; font-size:12.5px;" @change="changeOrderStatus(o)">
+                                    <select v-model="o.status" class="form-control" style="width:auto; padding:6px 10px; font-size:12.5px; margin-bottom:5px;" @change="changeOrderStatus(o)">
                                         <option value="pending">قيد المراجعة</option>
                                         <option value="confirmed">تم التأكيد</option>
                                         <option value="shipping">جاري الشحن</option>
@@ -138,10 +139,26 @@
                                         <option value="cancelled">ملغي</option>
                                         <option value="returned">مرتجع</option>
                                     </select>
+                                    <div>
+                                        <span
+                                            class="status-pill"
+                                            :class="o.taager_sync_status === 'synced' ? 'pill-success' : (o.taager_sync_status === 'failed' ? 'pill-danger' : 'pill-warn')"
+                                        >
+                                            {{ o.taager_sync_status === 'synced' ? 'مربوط بصفقة ✅' : (o.taager_sync_status === 'failed' ? 'فشل الإرسال ❌' : 'محلي') }}
+                                        </span>
+                                    </div>
+                                    <div v-if="o.taager_order_id" style="font-size:11.5px; font-weight:800; margin-top:2px;">{{ o.taager_order_id }}</div>
+                                    <div v-if="o.taager_status" style="font-size:11px; color:var(--muted);">{{ o.taager_status }}</div>
+                                    <div v-if="o.sync_diagnosis" style="margin-top:5px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:6px 8px; max-width:240px; line-height:1.4;">
+                                        <div style="font-size:11.5px; font-weight:900; color:#b91c1c;">⚠️ {{ o.sync_diagnosis.title }}</div>
+                                        <div style="font-size:11px; color:#7f1d1d;">{{ o.sync_diagnosis.detail }}</div>
+                                        <div style="font-size:10.5px; color:#991b1b; font-weight:700; margin-top:2px;">💡 {{ o.sync_diagnosis.action }}</div>
+                                    </div>
                                 </td>
                                 <td>
                                     <div style="display:flex; gap:6px; flex-wrap:wrap;">
                                         <button class="btn btn-dark btn-sm" @click="selectedOrder = o">👁️ التفاصيل</button>
+                                        <button class="btn btn-primary btn-sm" @click="pushOrderToSafka(o)">🚀 إرسال لصفقة</button>
                                         <a :href="'https://wa.me/2' + o.customer_phone" target="_blank" class="btn btn-soft btn-sm">💬 واتساب</a>
                                     </div>
                                 </td>
@@ -216,18 +233,95 @@
                 </div>
             </div>
 
-            <!-- TAB 3: Store Settings -->
-            <div v-if="tab === 'settings'" class="card" style="max-width:560px;">
-                <h2 style="font-size:19px; font-weight:900; margin-bottom:14px;">⚙️ إعدادات المتجر</h2>
+            <!-- TAB 3: Safka Public API Integration & Store Settings -->
+            <div v-if="tab === 'safka'" class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+                    <div>
+                        <h2 style="font-size:19px; font-weight:900;">⚡ الربط الرسمي مع صفقة (Safka Public API)</h2>
+                        <p style="font-size:13px; color:var(--muted);">مفتاح API دائم بدون انتهاء صلاحية + مزامنة تلقائية كل 4 ساعات + Webhooks لحظية</p>
+                    </div>
+                    <span class="status-pill" :class="settings.has_safka_key ? 'pill-success' : 'pill-warn'">
+                        {{ settings.has_safka_key ? '🟢 متصل بصفقة (مفتاح دائم)' : '🟡 بانتظار إدخال مفتاح Safka API' }}
+                    </span>
+                </div>
+
                 <form @submit.prevent="saveSettings">
                     <div class="form-group">
-                        <label>حد الشحن المجاني (ج.م)</label>
-                        <input type="number" v-model.number="settingsForm.free_shipping_threshold" class="form-control" min="0" required />
+                        <label>مفتاح صفقة العام (api-safka-key)</label>
+                        <input
+                            v-model="settingsForm.safka_api_key"
+                            class="form-control"
+                            :placeholder="settings.has_safka_key ? '•••••••• (محفوظ — اتركه فارغاً للإبقاء عليه)' : 'الصق sk_... هنا'"
+                        />
                     </div>
-                    <button type="submit" class="btn btn-primary" :disabled="busy">
-                        {{ busy ? 'جاري الحفظ...' : '💾 حفظ الإعدادات' }}
-                    </button>
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>هامش الربح التلقائي % / أقل ربح (ج.م)</label>
+                            <div style="display:flex; gap:8px;">
+                                <input type="number" v-model.number="settingsForm.default_markup_percent" class="form-control" />
+                                <input type="number" v-model.number="settingsForm.min_profit_egp" class="form-control" />
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>حد الشحن المجاني (ج.م) + إرسال تلقائي لصفقة</label>
+                            <div style="display:flex; gap:10px; align-items:center;">
+                                <input type="number" v-model.number="settingsForm.free_shipping_threshold" class="form-control" />
+                                <label style="display:flex; align-items:center; gap:6px; white-space:nowrap; cursor:pointer;">
+                                    <input type="checkbox" v-model="settingsForm.auto_push_orders" />
+                                    إرسال فوري لصفقة
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="background:var(--brand-charcoal); color:var(--brand-cream); padding:12px 14px; border-radius:12px; font-size:12px; direction:ltr; text-align:left; margin-bottom:14px;">
+                        <div><strong>Order Webhook URL:</strong> {{ settings.order_webhook_url }}</div>
+                        <div style="margin-top:4px;"><strong>Product Hook URL:</strong> {{ settings.product_webhook_url }}</div>
+                    </div>
+
+                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <button type="submit" class="btn btn-primary" :disabled="busy">💾 حفظ الإعدادات</button>
+                        <button type="button" class="btn btn-outline" :disabled="busy" @click="runSafkaAction('/api/admin/safka/test')">🔌 اختبار الاتصال بصفقة</button>
+                        <button type="button" class="btn btn-cta" style="padding:10px 18px; font-size:14px; animation:none;" :disabled="busy" @click="runSafkaAction('/api/admin/safka/sync/all')">
+                            🚀 مزامنة شاملة لمنتجات ومحافظات صفقة الآن
+                        </button>
+                    </div>
                 </form>
+            </div>
+
+            <!-- TAB 4: Sync Logs -->
+            <div v-if="tab === 'logs'" class="card">
+                <h2 style="font-size:19px; font-weight:900; margin-bottom:14px;">📜 سجل عمليات صفقة (Safka Sync Logs)</h2>
+                <div v-if="syncLogs.length === 0" style="text-align:center; padding:30px; color:var(--muted);">
+                    لا توجد عمليات مسجلة بعد.
+                </div>
+                <div v-else class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>العملية</th>
+                                <th>الحالة</th>
+                                <th>الملخص</th>
+                                <th>التوقيت</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="log in syncLogs" :key="log.id">
+                                <td><code>{{ log.action }}</code></td>
+                                <td>
+                                    <span class="status-pill" :class="log.status === 'success' ? 'pill-success' : (log.status === 'error' ? 'pill-danger' : 'pill-info')">
+                                        {{ log.status }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <div>{{ log.summary }}</div>
+                                    <div v-if="log.error_message" style="font-size:11.5px; color:var(--danger);">{{ log.error_message }}</div>
+                                </td>
+                                <td style="font-size:12px; color:var(--muted);">{{ formatDate(log.created_at) }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
 
             <!-- Full Order Details Modal -->
@@ -360,17 +454,65 @@ const passForm = ref({ current_password: '', new_password: '' });
 const kpis = ref({ total_orders: 0, pending_orders: 0, total_revenue: 0, total_profit: 0, upsell_rate: 0 });
 const orders = ref([]);
 const products = ref([]);
-const settingsForm = ref({ free_shipping_threshold: 999 });
+const syncLogs = ref([]);
+const settings = ref({});
+const settingsForm = ref({
+    safka_api_key: '',
+    default_markup_percent: 35,
+    min_profit_egp: 60,
+    free_shipping_threshold: 999,
+    auto_push_orders: true,
+});
 
 async function loadDashboard() {
     try {
         const res = await apiRequest('/api/admin/dashboard');
         kpis.value = res.kpis;
+        settings.value = res.settings || {};
         orders.value = res.orders || [];
         products.value = res.products || [];
-        settingsForm.value.free_shipping_threshold = res.settings?.free_shipping_threshold ?? 999;
+        syncLogs.value = res.sync_logs || [];
+        settingsForm.value = {
+            safka_api_key: '',
+            default_markup_percent: res.settings?.default_markup_percent ?? 35,
+            min_profit_egp: res.settings?.min_profit_egp ?? 60,
+            free_shipping_threshold: res.settings?.free_shipping_threshold ?? 999,
+            auto_push_orders: res.settings?.auto_push_orders ?? true,
+        };
     } catch (e) {
         notify(e.message, 'error');
+    }
+}
+
+async function runSafkaAction(url) {
+    busy.value = true;
+    try {
+        const res = await apiRequest(url, { method: 'POST' });
+        notify(res.message, 'success');
+        await loadDashboard();
+        await bootstrapShop();
+    } catch (e) {
+        notify(e.message, 'error');
+        await loadDashboard();
+    } finally {
+        busy.value = false;
+    }
+}
+
+async function pushOrderToSafka(order) {
+    try {
+        const res = await apiRequest(`/api/admin/orders/${order.id}/push-safka`, { method: 'POST' });
+        notify(res.message, 'success');
+        await loadDashboard();
+        if (selectedOrder.value?.id === order.id) {
+            selectedOrder.value = orders.value.find(x => x.id === order.id) || res.order || selectedOrder.value;
+        }
+    } catch (e) {
+        notify(e.message, 'error');
+        await loadDashboard();
+        if (selectedOrder.value?.id === order.id) {
+            selectedOrder.value = orders.value.find(x => x.id === order.id) || selectedOrder.value;
+        }
     }
 }
 

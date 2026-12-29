@@ -18,10 +18,15 @@ Route::post('/orders', [OrderController::class, 'store'])->middleware('throttle:
 Route::post('/orders/{orderNumber}/upsell', [OrderController::class, 'acceptUpsell'])->middleware('throttle:15,1');
 Route::get('/orders/track', [OrderController::class, 'track'])->middleware('throttle:20,1');
 
+// Safka Official Webhooks (Order status updates + Direct product push) & 4-Hour Auto-Sync Cron
+Route::post('/webhooks/safka', [AdminDashboardController::class, 'safkaOrderWebhook']);
+Route::post('/webhooks/safka/product', [AdminDashboardController::class, 'safkaProductWebhook']);
+Route::get('/cron/safka-sync', [AdminDashboardController::class, 'cronSafkaSync'])->middleware('throttle:6,1');
+
 // Admin Authentication (Brute-Force Protected: max 5 attempts/min)
 Route::post('/admin/login', [AdminAuthController::class, 'login'])->middleware('throttle:5,1');
 
-// Protected Admin Dashboard APIs (Requires Admin Token)
+// Protected Admin Dashboard & Safka Public API Controls (Requires Admin Token)
 Route::prefix('admin')->middleware('admin.auth')->group(function () {
     Route::get('/me', [AdminAuthController::class, 'me']);
     Route::post('/logout', [AdminAuthController::class, 'logout']);
@@ -29,6 +34,9 @@ Route::prefix('admin')->middleware('admin.auth')->group(function () {
 
     Route::get('/dashboard', [AdminDashboardController::class, 'dashboard']);
     Route::post('/settings', [AdminDashboardController::class, 'updateSettings']);
+    Route::post('/safka/test', [AdminDashboardController::class, 'testSafka']);
+    Route::post('/safka/sync/all', [AdminDashboardController::class, 'syncSafkaAll']);
+    Route::post('/orders/{order}/push-safka', [AdminDashboardController::class, 'pushOrderToSafka']);
     Route::patch('/orders/{order}/status', [AdminDashboardController::class, 'updateOrderStatus']);
     Route::patch('/products/{product}', [AdminDashboardController::class, 'updateProduct']);
 });
