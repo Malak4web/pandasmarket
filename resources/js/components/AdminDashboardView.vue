@@ -168,68 +168,194 @@
                 </div>
             </div>
 
-            <!-- TAB 2: Products -->
-            <div v-if="tab === 'products'" class="card">
-                <h2 style="font-size:19px; font-weight:900; margin-bottom:14px;">🏷️ المنتجات والأسعار والمخزون</h2>
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>المنتج</th>
-                                <th>التصنيف</th>
-                                <th>سعر البيع (ج.م)</th>
-                                <th>المخزون</th>
-                                <th>الحالة</th>
-                                <th>صفحة الهبوط</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr v-for="p in products" :key="p.id">
-                                <td>
-                                    <div style="display:flex; align-items:center; gap:8px;">
-                                        <img v-if="p.primary_image" :src="p.primary_image" style="width:40px; height:40px; border-radius:8px; object-fit:cover;" />
-                                        <div>
-                                            <strong>{{ p.title }}</strong>
-                                            <div v-if="p.taager_sku" style="font-size:11px; color:var(--muted);">SKU: {{ p.taager_sku }}</div>
+            <!-- TAB 2: Products & Bulk Pricing Engine -->
+            <div v-if="tab === 'products'">
+                <!-- Bulk Pricing & Profit Control Panel -->
+                <div class="card" style="border:2px solid var(--brand-orange); background:linear-gradient(135deg, var(--brand-cream-light), #ffffff);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                        <div>
+                            <h2 style="font-size:19px; font-weight:900;">💰 التحكم الجماعي في الأسعار والربح</h2>
+                            <p style="font-size:13px; color:var(--muted);">
+                                زوّد أو نزّل السعر بنسبة % أو برقم ثابت (ج.م) على كل المنتجات أو تصنيف معين أو مجموعة محددة — مع إمكانية الإرجاع للسعر الأصلي بضغطة واحدة
+                            </p>
+                        </div>
+                        <span v-if="selectedProductIds.length > 0" class="status-pill pill-warn" style="font-size:13px;">
+                            ✅ محدد {{ selectedProductIds.length }} منتج
+                        </span>
+                    </div>
+
+                    <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-bottom:12px;">
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label>تطبيق على:</label>
+                            <select v-model="bulkPrice.scope" class="form-control">
+                                <option value="all">كل المنتجات النشطة</option>
+                                <option value="category">تصنيف معين</option>
+                                <option value="selected">المنتجات المحددة ({{ selectedProductIds.length }})</option>
+                            </select>
+                        </div>
+
+                        <div v-if="bulkPrice.scope === 'category'" class="form-group" style="margin-bottom:0;">
+                            <label>اختر التصنيف:</label>
+                            <select v-model="bulkPrice.category_id" class="form-control">
+                                <option value="" disabled>اختر التصنيف</option>
+                                <option v-for="c in categories" :key="c.id" :value="c.id">
+                                    {{ c.icon }} {{ c.name }}
+                                </option>
+                            </select>
+                        </div>
+
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label>نوع التعديل:</label>
+                            <select v-model="bulkPrice.action" class="form-control">
+                                <option value="percent">نسبة مئوية (%)</option>
+                                <option value="fixed">رقم ثابت (ج.م)</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label>يُحسب على:</label>
+                            <select v-model="bulkPrice.base" class="form-control">
+                                <option value="current">السعر الحالي عندي</option>
+                                <option value="platform">سعر المنصة (صفقة)</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label>القيمة ({{ bulkPrice.action === 'percent' ? '%' : 'ج.م' }}) — يقبل + أو -:</label>
+                            <input
+                                type="number"
+                                v-model.number="bulkPrice.value"
+                                class="form-control"
+                                :placeholder="bulkPrice.action === 'percent' ? 'مثال: 15 أو -10' : 'مثال: 50 أو -25'"
+                            />
+                        </div>
+                    </div>
+
+                    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                        <button type="button" class="btn btn-primary" :disabled="busy" @click="applyBulkPrice(bulkPrice.action)">
+                            {{ busy ? 'جاري التحديث...' : `✅ تطبيق التعديل (${bulkPrice.value > 0 ? '+' : ''}${bulkPrice.value}${bulkPrice.action === 'percent' ? '%' : ' ج.م'})` }}
+                        </button>
+                        <button type="button" class="btn btn-outline" :disabled="busy" @click="applyBulkPrice('reset')">
+                            ↩️ إرجاع للسعر الأصلي
+                        </button>
+                        <button v-if="selectedProductIds.length > 0" type="button" class="btn btn-soft btn-sm" @click="selectedProductIds = []">
+                            إلغاء التحديد ({{ selectedProductIds.length }})
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Products Table Card -->
+                <div class="card">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                        <h2 style="font-size:19px; font-weight:900;">🏷️ المنتجات — سعر المنصة vs سعرك ومكسبك ({{ filteredProducts.length }})</h2>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <input
+                                v-model="productSearch"
+                                type="search"
+                                class="form-control"
+                                style="width:220px; padding:8px 12px;"
+                                placeholder="🔍 ابحث باسم المنتج أو الكود..."
+                            />
+                            <select v-model="productCatFilter" class="form-control" style="width:auto; padding:8px 12px;">
+                                <option value="">كل التصنيفات</option>
+                                <option v-for="c in categories" :key="c.id" :value="String(c.id)">{{ c.icon }} {{ c.name }}</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th style="width:36px;">
+                                        <input
+                                            type="checkbox"
+                                            :checked="allVisibleSelected"
+                                            @change="toggleSelectAllVisible"
+                                            title="تحديد كل المعروض"
+                                            style="width:16px; height:16px; accent-color:var(--brand-orange); cursor:pointer;"
+                                        />
+                                    </th>
+                                    <th>المنتج</th>
+                                    <th>التصنيف</th>
+                                    <th>سعر المنصة (صفقة)</th>
+                                    <th>السعر عندي (ج.م)</th>
+                                    <th>مكسبك الصافي</th>
+                                    <th>المخزون</th>
+                                    <th>الحالة</th>
+                                    <th>صفحة الهبوط</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="p in filteredProducts" :key="p.id" :style="selectedProductIds.includes(p.id) ? 'background:var(--brand-cream-light);' : ''">
+                                    <td>
+                                        <input
+                                            type="checkbox"
+                                            :value="p.id"
+                                            v-model="selectedProductIds"
+                                            style="width:16px; height:16px; accent-color:var(--brand-orange); cursor:pointer;"
+                                        />
+                                    </td>
+                                    <td>
+                                        <div style="display:flex; align-items:center; gap:8px;">
+                                            <img v-if="p.primary_image" :src="p.primary_image" style="width:40px; height:40px; border-radius:8px; object-fit:cover; flex-shrink:0;" />
+                                            <div>
+                                                <strong>{{ p.title }}</strong>
+                                                <div v-if="p.taager_sku" style="font-size:11px; color:var(--muted);">كود: {{ p.taager_sku }}</div>
+                                            </div>
                                         </div>
-                                    </div>
-                                </td>
-                                <td>{{ p.category?.icon }} {{ p.category?.name }}</td>
-                                <td>
-                                    <input
-                                        type="number"
-                                        v-model.number="p.selling_price"
-                                        class="form-control"
-                                        style="width:105px; padding:6px 8px;"
-                                        @change="saveProduct(p)"
-                                    />
-                                </td>
-                                <td>
-                                    <input
-                                        type="number"
-                                        v-model.number="p.stock"
-                                        class="form-control"
-                                        style="width:85px; padding:6px 8px;"
-                                        @change="saveProduct(p)"
-                                    />
-                                </td>
-                                <td>
-                                    <button
-                                        type="button"
-                                        class="status-pill"
-                                        :class="p.is_active ? 'pill-success' : 'pill-danger'"
-                                        style="border:none; cursor:pointer;"
-                                        @click="toggleProductActive(p)"
-                                    >
-                                        {{ p.is_active ? 'نشط ✅' : 'مخفي ⛔' }}
-                                    </button>
-                                </td>
-                                <td>
-                                    <button class="btn btn-soft btn-sm" @click="navigate('/p/' + p.slug)">فتح ↗</button>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
+                                    </td>
+                                    <td>{{ p.category?.icon }} {{ p.category?.name }}</td>
+                                    <td>
+                                        <strong style="color:var(--brand-charcoal); font-size:14.5px;">{{ formatEGP(p.taager_wholesale_price) }}</strong>
+                                    </td>
+                                    <td>
+                                        <input
+                                            type="number"
+                                            v-model.number="p.selling_price"
+                                            class="form-control"
+                                            style="width:105px; padding:6px 8px; font-weight:800;"
+                                            @change="saveProduct(p)"
+                                        />
+                                        <div v-if="p.base_selling_price && Number(p.base_selling_price) !== Number(p.selling_price)" style="font-size:10.5px; color:var(--muted); margin-top:2px;">
+                                            الأصلي: {{ formatEGP(p.base_selling_price) }}
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <strong style="color:var(--success); font-size:15px;">
+                                            +{{ formatEGP(Math.max(0, Number(p.selling_price) - Number(p.taager_wholesale_price))) }}
+                                        </strong>
+                                        <div v-if="Number(p.taager_wholesale_price) > 0" style="font-size:11px; color:var(--success); font-weight:700;">
+                                            ({{ Math.round(((Number(p.selling_price) - Number(p.taager_wholesale_price)) / Number(p.taager_wholesale_price)) * 100) }}% هامش)
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <input
+                                            type="number"
+                                            v-model.number="p.stock"
+                                            class="form-control"
+                                            style="width:76px; padding:6px 8px;"
+                                            @change="saveProduct(p)"
+                                        />
+                                    </td>
+                                    <td>
+                                        <button
+                                            type="button"
+                                            class="status-pill"
+                                            :class="p.is_active ? 'pill-success' : 'pill-danger'"
+                                            style="border:none; cursor:pointer;"
+                                            @click="toggleProductActive(p)"
+                                        >
+                                            {{ p.is_active ? 'نشط ✅' : 'مخفي ⛔' }}
+                                        </button>
+                                    </td>
+                                    <td>
+                                        <button class="btn btn-soft btn-sm" @click="navigate('/p/' + p.slug)">فتح ↗</button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
 
@@ -441,7 +567,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { store, setAdminToken, apiRequest, notify, navigate, bootstrapShop, formatEGP } from '../store';
 
 const tab = ref('orders');
@@ -454,8 +580,76 @@ const passForm = ref({ current_password: '', new_password: '' });
 const kpis = ref({ total_orders: 0, pending_orders: 0, total_revenue: 0, total_profit: 0, upsell_rate: 0 });
 const orders = ref([]);
 const products = ref([]);
+const categories = ref([]);
 const syncLogs = ref([]);
 const settings = ref({});
+const selectedProductIds = ref([]);
+const productSearch = ref('');
+const productCatFilter = ref('');
+const bulkPrice = ref({
+    scope: 'all',
+    category_id: '',
+    action: 'percent',
+    base: 'current',
+    value: 10,
+});
+
+const filteredProducts = computed(() => {
+    const q = productSearch.value.trim().toLowerCase();
+    return products.value.filter(p => {
+        if (productCatFilter.value && String(p.category_id) !== productCatFilter.value) return false;
+        if (q && !String(p.title || '').toLowerCase().includes(q) && !String(p.taager_sku || '').toLowerCase().includes(q)) return false;
+        return true;
+    });
+});
+
+const allVisibleSelected = computed(() => {
+    if (!filteredProducts.value.length) return false;
+    return filteredProducts.value.every(p => selectedProductIds.value.includes(p.id));
+});
+
+function toggleSelectAllVisible() {
+    if (allVisibleSelected.value) {
+        const visIds = new Set(filteredProducts.value.map(p => p.id));
+        selectedProductIds.value = selectedProductIds.value.filter(id => !visIds.has(id));
+    } else {
+        const set = new Set(selectedProductIds.value);
+        filteredProducts.value.forEach(p => set.add(p.id));
+        selectedProductIds.value = Array.from(set);
+    }
+}
+
+async function applyBulkPrice(actionType) {
+    if (bulkPrice.value.scope === 'selected' && selectedProductIds.value.length === 0) {
+        notify('حدد منتجاً واحداً على الأقل من الجدول أولاً.', 'error');
+        return;
+    }
+    if (bulkPrice.value.scope === 'category' && !bulkPrice.value.category_id) {
+        notify('اختر التصنيف أولاً.', 'error');
+        return;
+    }
+    busy.value = true;
+    try {
+        const res = await apiRequest('/api/admin/products/bulk-price', {
+            method: 'POST',
+            body: JSON.stringify({
+                scope: bulkPrice.value.scope,
+                category_id: bulkPrice.value.category_id || null,
+                product_ids: selectedProductIds.value,
+                action: actionType,
+                value: actionType === 'reset' ? 0 : bulkPrice.value.value,
+                base: bulkPrice.value.base,
+            }),
+        });
+        notify(res.message, 'success');
+        await loadDashboard();
+        await bootstrapShop();
+    } catch (e) {
+        notify(e.message, 'error');
+    } finally {
+        busy.value = false;
+    }
+}
 const settingsForm = ref({
     safka_api_key: '',
     default_markup_percent: 35,
@@ -471,6 +665,7 @@ async function loadDashboard() {
         settings.value = res.settings || {};
         orders.value = res.orders || [];
         products.value = res.products || [];
+        categories.value = res.categories || [];
         syncLogs.value = res.sync_logs || [];
         settingsForm.value = {
             safka_api_key: '',

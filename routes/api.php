@@ -39,4 +39,5 @@ Route::prefix('admin')->middleware('admin.auth')->group(function () {
     Route::post('/orders/{order}/push-safka', [AdminDashboardController::class, 'pushOrderToSafka']);
     Route::patch('/orders/{order}/status', [AdminDashboardController::class, 'updateOrderStatus']);
     Route::patch('/products/{product}', [AdminDashboardController::class, 'updateProduct']);
+    Route::post('/products/bulk-price', [AdminDashboardController::class, 'bulkUpdatePrices']);
 });

@@ -456,6 +456,13 @@ class SafkaService
         ];
 
         if ($existing) {
+            // Preserve admin's custom/bulk selling price if manually adjusted (base_selling_price is set)
+            if ($existing->base_selling_price !== null) {
+                $payload['selling_price'] = (float) $existing->selling_price;
+                $payload['compare_at_price'] = (float) $existing->compare_at_price;
+                $payload['profit'] = max(0, round($payload['selling_price'] - $wholesale, 2));
+                $payload['bundle_offers'] = $this->buildBundles($payload['selling_price'], $wholesale);
+            }
             $existing->update($payload);
             return $existing;
         }

@@ -63,9 +63,10 @@ class AdminDashboardController extends Controller
                     return $arr;
                 }),
             'products' => Product::with('category:id,name,icon')
+                ->select(['id', 'category_id', 'title', 'slug', 'taager_sku', 'primary_image', 'taager_wholesale_price', 'selling_price', 'base_selling_price', 'compare_at_price', 'profit', 'stock', 'is_active', 'is_featured'])
                 ->orderByDesc('is_active')
                 ->orderByDesc('id')
-                ->limit(150)
+                ->limit(600)
                 ->get(),
             'categories' => Category::where('is_active', true)
                 ->orderBy('sort_order')
@@ -184,7 +185,14 @@ class AdminDashboardController extends Controller
         ]);
 
         if (isset($validated['selling_price'])) {
-            $validated['profit'] = max(0, (float) $validated['selling_price'] - (float) $product->taager_wholesale_price);
+            $newPrice = (float) $validated['selling_price'];
+            $wholesale = (float) $product->taager_wholesale_price;
+            if ($product->base_selling_price === null) {
+                $validated['base_selling_price'] = (float) $product->selling_price;
+            }
+            $validated['profit'] = max(0, round($newPrice - $wholesale, 2));
+            $validated['compare_at_price'] = ceil(($newPrice * 1.25) / 5) * 5;
+            $validated['bundle_offers'] = $this->rebuildBundles($newPrice, $wholesale);
         }
 
         $product->update($validated);
@@ -193,5 +201,114 @@ class AdminDashboardController extends Controller
             'ok' => true,
             'product' => $product->fresh('category'),
         ]);
+    }
+
+    /**
+     * Bulk update prices (+% / +EGP / -% / -EGP / reset to original) across all, a category, or selected products.
+     */
+    public function bulkUpdatePrices(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'scope' => ['required', 'in:all,category,selected'],
+            'category_id' => ['nullable', 'integer', 'exists:categories,id'],
+            'product_ids' => ['nullable', 'array'],
+            'product_ids.*' => ['integer'],
+            'action' => ['required', 'in:percent,fixed,reset'],
+            'value' => ['nullable', 'numeric', 'min:-90', 'max:5000'],
+            'base' => ['nullable', 'in:current,platform'],
+        ]);
+
+        $query = Product::query();
+
+        if ($validated['scope'] === 'category') {
+            if (empty($validated['category_id'])) {
+                return response()->json(['ok' => false, 'message' => 'من فضلك اختر التصنيف أولاً.'], 422);
+            }
+            $query->where('category_id', (int) $validated['category_id']);
+        } elseif ($validated['scope'] === 'selected') {
+            $ids = array_values(array_filter(array_map('intval', (array) ($validated['product_ids'] ?? []))));
+            if (empty($ids)) {
+                return response()->json(['ok' => false, 'message' => 'من فضلك حدد منتجاً واحداً على الأقل من الجدول.'], 422);
+            }
+            $query->whereIn('id', $ids);
+        } else {
+            $query->where('is_active', true);
+        }
+
+        $action = $validated['action'];
+        $value = (float) ($validated['value'] ?? 0);
+        $baseMode = $validated['base'] ?? 'current';
+        $settings = TaagerSetting::current();
+        $defaultMarkup = max(25, (float) ($settings->default_markup_percent ?? 35));
+        $minProfit = max(60, (float) ($settings->min_profit_egp ?? 60));
+
+        $updated = 0;
+
+        $query->chunkById(100, function ($products) use ($action, $value, $baseMode, $defaultMarkup, $minProfit, &$updated) {
+            foreach ($products as $p) {
+                $wholesale = (float) $p->taager_wholesale_price;
+                $currentPrice = (float) $p->selling_price;
+
+                // Preserve original selling price before first bulk edit
+                $originalBase = $p->base_selling_price !== null
+                    ? (float) $p->base_selling_price
+                    : $currentPrice;
+
+                if ($action === 'reset') {
+                    // Restore saved base_selling_price, or recompute Safka default if never saved
+                    if ($p->base_selling_price !== null) {
+                        $newPrice = (float) $p->base_selling_price;
+                    } else {
+                        $newPrice = ceil(max($wholesale * (1 + $defaultMarkup / 100), $wholesale + $minProfit) / 5) * 5;
+                    }
+                    $newBase = null;
+                } else {
+                    $refPrice = $baseMode === 'platform' && $wholesale > 0 ? $wholesale : $currentPrice;
+                    if ($action === 'percent') {
+                        $raw = $refPrice * (1 + ($value / 100));
+                    } else {
+                        $raw = $refPrice + $value;
+                    }
+                    // Floor safely above platform cost (+20 EGP minimum) and round to nearest 5 EGP
+                    $minSafe = $wholesale > 0 ? ($wholesale + 20) : 10;
+                    $newPrice = ceil(max($minSafe, $raw) / 5) * 5;
+                    $newBase = $originalBase;
+                }
+
+                $p->update([
+                    'base_selling_price' => $newBase,
+                    'selling_price' => $newPrice,
+                    'compare_at_price' => ceil(($newPrice * 1.25) / 5) * 5,
+                    'profit' => max(0, round($newPrice - $wholesale, 2)),
+                    'bundle_offers' => $this->rebuildBundles($newPrice, $wholesale),
+                ]);
+                $updated++;
+            }
+        });
+
+        $msg = $action === 'reset'
+            ? "تم إرجاع {$updated} منتج للسعر الأصلي بنجاح ↩️"
+            : "تم تحديث أسعار {$updated} منتج وحساب صافي الربح والباقات بنجاح ✅";
+
+        return response()->json([
+            'ok' => true,
+            'updated' => $updated,
+            'message' => $msg,
+        ]);
+    }
+
+    protected function rebuildBundles(float $price, float $wholesale): array
+    {
+        $minSafe = $wholesale > 0 ? (ceil(max($wholesale + 40, $wholesale * 1.15) / 5) * 5) : 0;
+        $twoUnit = max($minSafe, ceil(($price * 0.90) / 5) * 5);
+        $threeUnit = max($minSafe, ceil(($price * 0.84) / 5) * 5);
+        $twoTotal = $twoUnit * 2;
+        $threeTotal = $threeUnit * 3;
+
+        return [
+            ['qty' => 1, 'label' => 'قطعة واحدة', 'badge' => null, 'unit_price' => $price, 'total_price' => $price, 'savings' => 0, 'free_shipping' => false],
+            ['qty' => 2, 'label' => 'قطعتين (وفر 10%)', 'badge' => 'الأكثر طلباً 🔥', 'unit_price' => $twoUnit, 'total_price' => $twoTotal, 'savings' => max(0, ($price * 2) - $twoTotal), 'free_shipping' => false],
+            ['qty' => 3, 'label' => '3 قطع (وفر 16% + شحن مجاني)', 'badge' => 'أفضل قيمة 🎁', 'unit_price' => $threeUnit, 'total_price' => $threeTotal, 'savings' => max(0, ($price * 3) - $threeTotal), 'free_shipping' => true],
+        ];
     }
 }
