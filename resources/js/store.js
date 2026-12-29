@@ -17,6 +17,7 @@ function loadWishlist() {
 }
 
 const mobileMql = typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)') : null;
+const INFO_PAGES = ['about', 'contact', 'returns', 'shipping', 'privacy'];
 
 export const store = reactive({
     isMobile: mobileMql ? mobileMql.matches : false,
@@ -54,8 +55,6 @@ export function setAdminToken(token, user = null) {
         localStorage.removeItem('panda_admin_token_v1');
     }
 }
-
-const INFO_PAGES = ['about', 'contact', 'returns', 'shipping', 'privacy'];
 
 export function parseRoute(pathname) {
     const clean = pathname.replace(/\/+$/, '') || '/';
