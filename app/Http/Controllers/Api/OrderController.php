@@ -9,8 +9,6 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\TaagerSetting;
-use App\Services\TaagerService;
-use App\Services\WooCommerceBridgeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +16,7 @@ use Illuminate\Support\Str;
 
 class OrderController extends Controller
 {
-    public function store(Request $request, TaagerService $taager, WooCommerceBridgeService $wcBridge): JsonResponse
+    public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'customer_name' => ['required', 'string', 'min:3', 'max:120'],
@@ -48,7 +46,7 @@ class OrderController extends Controller
         $settings = TaagerSetting::current();
         $governorate = Governorate::findOrFail($validated['governorate_id']);
 
-        $order = DB::transaction(function () use ($validated, $governorate, $settings, $taager) {
+        $order = DB::transaction(function () use ($validated, $governorate, $settings) {
             $subtotal = 0;
             $totalWholesale = 0;
             $bundleFreeShipping = false;
@@ -56,10 +54,6 @@ class OrderController extends Controller
 
             foreach ($validated['items'] as $row) {
                 $product = Product::findOrFail($row['product_id']);
-                // Live pre-order alignment with Taager if product hasn't been verified in the last 5 minutes
-                if ($product->taager_product_id && $taager->hasCredentials() && (!$product->synced_at || $product->synced_at->lt(now()->subMinutes(5)))) {
-                    $product = $taager->enrichProductDetails($product);
-                }
                 if (!$product->is_active || $product->stock <= 0) {
                     abort(422, "عذراً، المنتج ({$product->title}) غير متاح حالياً في المخزن.");
                 }
@@ -182,17 +176,6 @@ class OrderController extends Controller
             return $order->load('items');
         });
 
-        // 1. Primary: Auto-push order directly to Taager Egypt API (/api/order/makeOrderByCart) for guaranteed real orderID!
-        $taagerResult = null;
-        if ($settings->auto_push_orders && $taager->hasCredentials()) {
-            $taagerResult = $taager->pushOrder($order);
-        }
-
-        // 2. Fallback: Dispatch WooCommerce Bridge Webhook only if direct Taager API push didn't succeed
-        if (!($taagerResult['ok'] ?? false)) {
-            $wcBridge->dispatchOrderWebhook('order.created', $order);
-        }
-
         $order->refresh()->load('items');
 
         // Prepare Post-Purchase 1-Click Upsell offer
@@ -201,7 +184,6 @@ class OrderController extends Controller
         return response()->json([
             'ok' => true,
             'order' => $order,
-            'taager' => $taagerResult,
             'upsell_offer' => $upsellOffer,
             'message' => 'تم استلام طلبك بنجاح! هنتواصل معاك خلال ساعات للتأكيد والشحن.',
         ], 201);
@@ -210,7 +192,7 @@ class OrderController extends Controller
     /**
      * 1-Click Post-Purchase Upsell: adds discounted product directly to the existing order with 0 extra shipping!
      */
-    public function acceptUpsell(Request $request, string $orderNumber, TaagerService $taager, WooCommerceBridgeService $wcBridge): JsonResponse
+    public function acceptUpsell(Request $request, string $orderNumber): JsonResponse
     {
         $order = Order::with('items')->where('order_number', $orderNumber)->firstOrFail();
 
@@ -258,14 +240,6 @@ class OrderController extends Controller
 
         $order->refresh()->load('items');
 
-        $wcBridge->dispatchOrderWebhook('order.updated', $order);
-
-        // Re-sync with Taager if configured
-        if ($taager->hasCredentials()) {
-            $taager->pushOrder($order);
-            $order->refresh();
-        }
-
         return response()->json([
             'ok' => true,
             'order' => $order,
@@ -273,7 +247,7 @@ class OrderController extends Controller
         ]);
     }
 
-    public function track(Request $request, TaagerService $taager): JsonResponse
+    public function track(Request $request): JsonResponse
     {
         $query = trim((string) $request->query('q', ''));
         if ($query === '') {
@@ -291,16 +265,7 @@ class OrderController extends Controller
             return response()->json(['ok' => false, 'message' => 'لم يتم العثور على طلبات بهذا الرقم.'], 404);
         }
 
-        // Refresh live status from Taager for synced orders when credentials exist
-        if ($taager->hasCredentials()) {
-            foreach ($orders as $o) {
-                if ($o->taager_order_id) {
-                    $taager->trackOrder($o);
-                }
-            }
-        }
-
-        $masked = $orders->fresh(['items'])->map(function ($o) {
+        $masked = $orders->map(function ($o) {
             $arr = $o->toArray();
             $arr['customer_phone'] = substr($o->customer_phone, 0, 3) . '••••' . substr($o->customer_phone, -3);
             $arr['customer_alt_phone'] = null;

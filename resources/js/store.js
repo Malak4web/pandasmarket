@@ -27,11 +27,10 @@ export const store = reactive({
     route: parseRoute(window.location.pathname),
     loading: true,
     storeInfo: {
-        name: 'باندا شوب | Panda Shop',
+        name: 'باندا | PANDA',
         country: 'مصر',
         currency: 'ج.م',
         free_shipping_threshold: 999,
-        taager_connected: false,
     },
     categories: [],
     governorates: [],

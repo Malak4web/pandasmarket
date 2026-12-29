@@ -61,7 +61,7 @@
             <ProductLandingView v-else-if="store.route.name === 'product'" :slug="store.route.params.slug" />
             <TrackOrderView v-else-if="store.route.name === 'track'" />
             <InfoPageView v-else-if="store.route.name === 'page'" :page="store.route.params.page" />
-            <AdminTaagerView v-else-if="store.route.name === 'admin'" />
+            <AdminDashboardView v-else-if="store.route.name === 'admin'" />
         </main>
 
         <!-- Desktop Footer (hidden on Mobile App Shell) -->
@@ -145,7 +145,7 @@ import ProductLandingView from './components/ProductLandingView.vue';
 import CartDrawer from './components/CartDrawer.vue';
 import TrackOrderView from './components/TrackOrderView.vue';
 import InfoPageView from './components/InfoPageView.vue';
-import AdminTaagerView from './components/AdminTaagerView.vue';
+import AdminDashboardView from './components/AdminDashboardView.vue';
 import MobileAppHeader from './components/mobile/MobileAppHeader.vue';
 import MobileBottomNav from './components/mobile/MobileBottomNav.vue';
 import MobileStorefront from './components/mobile/MobileStorefront.vue';

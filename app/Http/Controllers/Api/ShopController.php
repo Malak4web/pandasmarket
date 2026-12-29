@@ -8,7 +8,6 @@ use App\Models\Coupon;
 use App\Models\Governorate;
 use App\Models\Product;
 use App\Models\TaagerSetting;
-use App\Services\TaagerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -90,11 +89,10 @@ class ShopController extends Controller
 
         return response()->json([
             'store' => [
-                'name' => 'باندا شوب | Panda Shop',
+                'name' => 'باندا | PANDA',
                 'country' => 'مصر',
                 'currency' => 'ج.م',
                 'free_shipping_threshold' => (float) $settings->free_shipping_threshold,
-                'taager_connected' => !empty($settings->api_key) || !empty($settings->bearer_token),
                 'total_products' => $totalProducts,
                 'total_categories' => $allCats->count(),
             ],
@@ -156,21 +154,12 @@ class ShopController extends Controller
         ]);
     }
 
-    public function productLanding(string $slug, TaagerService $taager): JsonResponse
+    public function productLanding(string $slug): JsonResponse
     {
         $product = Product::with([
             'category:id,name,slug,icon',
             'crossSellLinks.crossSellProduct.category:id,name,slug,icon',
         ])->where('slug', $slug)->where('is_active', true)->firstOrFail();
-
-        // Enrich & refresh live Taager stock/orderable variants if gallery is empty or synced_at > 30 mins ago
-        $needsRefresh = count((array) $product->gallery) <= 1
-            || !$product->synced_at
-            || $product->synced_at->lt(now()->subMinutes(30));
-        if ($product->taager_product_id && $needsRefresh && $taager->hasCredentials()) {
-            $product = $taager->enrichProductDetails($product);
-            $product->load(['category:id,name,slug,icon', 'crossSellLinks.crossSellProduct.category:id,name,slug,icon']);
-        }
 
         $bumpLink = $product->crossSellLinks->firstWhere('type', 'bump');
         $upsellLink = $product->crossSellLinks->firstWhere('type', 'upsell');
