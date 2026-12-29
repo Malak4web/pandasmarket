@@ -95,9 +95,11 @@
                                 type="button"
                                 class="variant-pill"
                                 :class="{ active: selectedVariant === v.label }"
-                                @click="selectedVariant = v.label"
+                                :disabled="v.in_stock === false"
+                                :style="v.in_stock === false ? 'opacity:0.45; text-decoration:line-through; cursor:not-allowed;' : ''"
+                                @click="v.in_stock !== false && (selectedVariant = v.label)"
                             >
-                                {{ v.label }}
+                                {{ v.label }} <span v-if="v.in_stock === false" style="font-size:10.5px;">(نفد)</span>
                             </button>
                         </div>
                     </div>
@@ -499,7 +501,8 @@ async function loadProduct() {
         orderBump.value = res.order_bump;
         crossSells.value = res.cross_sells || [];
         activeImage.value = res.product.primary_image;
-        selectedVariant.value = res.product.variants?.[0]?.label || '';
+        const firstInStock = (res.product.variants || []).find(v => v.in_stock !== false);
+        selectedVariant.value = firstInStock?.label || res.product.variants?.[0]?.label || '';
         selectedBundleQty.value = res.product.bundle_offers?.length >= 2 ? 2 : 1;
         if (!form.value.governorate_id && store.governorates.length) {
             form.value.governorate_id = store.governorates[0].id;

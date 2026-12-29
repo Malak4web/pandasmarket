@@ -35,9 +35,11 @@
                         type="button"
                         class="variant-pill"
                         :class="{ active: selectedVariant === v.label }"
-                        @click="selectedVariant = v.label"
+                        :disabled="v.in_stock === false"
+                        :style="v.in_stock === false ? 'opacity:0.45; text-decoration:line-through; cursor:not-allowed;' : ''"
+                        @click="v.in_stock !== false && (selectedVariant = v.label)"
                     >
-                        {{ v.label }}
+                        {{ v.label }} <span v-if="v.in_stock === false" style="font-size:10.5px;">(نفد)</span>
                     </button>
                 </div>
             </div>
@@ -151,7 +153,8 @@ const grandTotal = computed(() => (activeBundle.value?.total || 0) + shippingFee
 
 watch(product, (p) => {
     if (p) {
-        selectedVariant.value = p.variants?.[0]?.label || '';
+        const firstInStock = (p.variants || []).find(v => v.in_stock !== false);
+        selectedVariant.value = firstInStock?.label || p.variants?.[0]?.label || '';
         selectedQty.value = 1;
         if (!form.value.governorate_id && store.governorates.length) {
             form.value.governorate_id = store.governorates[0].id;

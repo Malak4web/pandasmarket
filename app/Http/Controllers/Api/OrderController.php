@@ -56,6 +56,16 @@ class OrderController extends Controller
 
             foreach ($validated['items'] as $row) {
                 $product = Product::findOrFail($row['product_id']);
+                if (!$product->is_active || $product->stock <= 0) {
+                    abort(422, "عذراً، المنتج ({$product->title}) غير متاح حالياً في المخزن.");
+                }
+                if (!empty($row['variant_label']) && is_array($product->variants)) {
+                    foreach ($product->variants as $v) {
+                        if (($v['label'] ?? '') === $row['variant_label'] && ($v['in_stock'] ?? true) === false) {
+                            abort(422, "عذراً، الخيار ({$row['variant_label']}) غير متوفر حالياً. يرجى اختيار مقاس أو لون آخر متاح.");
+                        }
+                    }
+                }
                 $qty = (int) $row['quantity'];
                 $isBump = (bool) ($row['is_bump'] ?? false);
                 $extraDiscount = (int) ($row['discount_percent'] ?? 0);

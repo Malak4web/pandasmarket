@@ -973,6 +973,9 @@ class TaagerService
 
     protected function isVariantAvailable(array $v): bool
     {
+        if (!empty($v['lockInfo']['isLocked'])) {
+            return false;
+        }
         if (array_key_exists('isAvailable', $v) && !$v['isAvailable']) {
             return false;
         }
@@ -1143,8 +1146,28 @@ class TaagerService
                         $res = $this->client()->post('/api/order/makeOrderByCart', $payload);
                     }
                 } elseif ($errCode === 'product_not_available' && preg_match('/Product\s+([A-Z0-9\-_]+)\s+is not available/i', $errMsg, $am)) {
-                    // Auto-deactivate unavailable SKU so no other customer can order it
-                    Product::where('taager_sku', $am[1])->update(['is_active' => false, 'stock' => 0]);
+                    // Mark that specific variant out of stock; deactivate whole product only if no variants remain in stock
+                    $badSku = $am[1];
+                    $affectedProducts = Product::where('taager_sku', $badSku)
+                        ->orWhereIn('id', $order->items->pluck('product_id')->filter()->all())
+                        ->get();
+                    foreach ($affectedProducts as $ap) {
+                        $vars = is_array($ap->variants) ? $ap->variants : [];
+                        $updatedAny = false;
+                        foreach ($vars as &$vv) {
+                            if (($vv['sku'] ?? '') === $badSku) {
+                                $vv['in_stock'] = false;
+                                $updatedAny = true;
+                            }
+                        }
+                        unset($vv);
+                        $hasInStock = collect($vars)->contains(fn ($vv) => ($vv['in_stock'] ?? true) === true);
+                        if ($updatedAny && count($vars) > 1 && $hasInStock) {
+                            $ap->update(['variants' => $vars]);
+                        } elseif ($ap->taager_sku === $badSku || !$hasInStock) {
+                            $ap->update(['variants' => $vars, 'is_active' => false, 'stock' => 0]);
+                        }
+                    }
                 }
             }
 

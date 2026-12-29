@@ -163,8 +163,11 @@ class ShopController extends Controller
             'crossSellLinks.crossSellProduct.category:id,name,slug,icon',
         ])->where('slug', $slug)->where('is_active', true)->firstOrFail();
 
-        // Lazy-enrich full Taager gallery/description/specs on first landing page visit if only 1 thumbnail exists
-        if ($product->taager_product_id && count((array) $product->gallery) <= 1 && $taager->hasCredentials()) {
+        // Enrich & refresh live Taager stock/orderable variants if gallery is empty or synced_at > 30 mins ago
+        $needsRefresh = count((array) $product->gallery) <= 1
+            || !$product->synced_at
+            || $product->synced_at->lt(now()->subMinutes(30));
+        if ($product->taager_product_id && $needsRefresh && $taager->hasCredentials()) {
             $product = $taager->enrichProductDetails($product);
             $product->load(['category:id,name,slug,icon', 'crossSellLinks.crossSellProduct.category:id,name,slug,icon']);
         }
