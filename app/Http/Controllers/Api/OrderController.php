@@ -164,17 +164,18 @@ class OrderController extends Controller
             return $order->load('items');
         });
 
-        // 1. Fire Taager WooCommerce Bridge Webhooks (if store is linked via Taager WooCommerce connect)
-        $wcDispatched = $wcBridge->dispatchOrderWebhook('order.created', $order);
-
-        // 2. Also auto-push order via direct Taager Egypt API if credentials are configured
+        // 1. Primary: Auto-push order directly to Taager Egypt API (/api/order/makeOrderByCart) for guaranteed real orderID!
         $taagerResult = null;
-        if ($settings->auto_push_orders && $wcDispatched === 0) {
+        if ($settings->auto_push_orders && $taager->hasCredentials()) {
             $taagerResult = $taager->pushOrder($order);
-            $order->refresh()->load('items');
-        } else {
-            $order->refresh()->load('items');
         }
+
+        // 2. Fallback: Dispatch WooCommerce Bridge Webhook only if direct Taager API push didn't succeed
+        if (!($taagerResult['ok'] ?? false)) {
+            $wcBridge->dispatchOrderWebhook('order.created', $order);
+        }
+
+        $order->refresh()->load('items');
 
         // Prepare Post-Purchase 1-Click Upsell offer
         $upsellOffer = $this->findPostPurchaseUpsell($order);

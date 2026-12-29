@@ -42,7 +42,12 @@ class TaagerService
             'Accept' => 'application/json',
             'Content-Type' => 'application/json',
             'Accept-Language' => 'ar',
+            'country' => $this->settings->country_code ?: 'EGY',
         ];
+
+        if (!empty($this->settings->taager_id)) {
+            $headers['taagerId'] = (string) $this->settings->taager_id;
+        }
 
         $token = trim((string) ($this->settings->bearer_token ?: $this->settings->api_key ?: ''));
         $useMode = $mode ?? $this->detectStoredAuthMode($token);
@@ -55,7 +60,7 @@ class TaagerService
                 'x-api-key' => $headers['x-api-key'] = $clean,
                 'x-auth-token' => $headers['x-auth-token'] = $clean,
                 'cookie' => $headers['Cookie'] = 'token=' . $clean . '; taager_token=' . $clean,
-                default => $headers['Authorization'] = $clean,
+                default => $headers['Authorization'] = 'Bearer ' . $clean,
             };
         }
 
@@ -91,46 +96,61 @@ class TaagerService
      */
     public function login(string $email, string $password): array
     {
-        $endpoints = ['/api/auth/login', '/auth/login', '/api/v1/auth/login'];
+        $attempts = [
+            ['/api/users/login', ['email' => $email, 'password' => $password]],
+            ['/api/auth/login', ['username' => $email, 'password' => $password]],
+        ];
         $lastError = 'فشل الاتصال بخادم تاجر';
 
-        foreach ($endpoints as $endpoint) {
+        foreach ($attempts as [$endpoint, $body]) {
             try {
-                $response = Http::baseUrl(rtrim($this->settings->api_base_url, '/'))
+                $response = Http::baseUrl(rtrim($this->settings->api_base_url ?: 'https://merchant.api.taager.com', '/'))
                     ->withHeaders([
                         'Accept' => 'application/json',
                         'Content-Type' => 'application/json',
+                        'country' => $this->settings->country_code ?: 'EGY',
                     ])
                     ->timeout(20)
-                    ->post($endpoint, [
-                        'email' => $email,
-                        'username' => $email,
-                        'password' => $password,
-                    ]);
+                    ->post($endpoint, $body);
 
                 if ($response->successful()) {
                     $json = $response->json() ?? [];
-                    $token = $json['token']
+                    $dataField = $json['data'] ?? null;
+                    $token = $json['jwtToken']
                         ?? $json['accessToken']
+                        ?? $json['token']
                         ?? $json['access_token']
-                        ?? ($json['data']['token'] ?? $json['data']['accessToken'] ?? null);
+                        ?? (is_string($dataField) ? $dataField : ($dataField['jwtToken'] ?? $dataField['accessToken'] ?? $dataField['token'] ?? null));
 
                     if ($token) {
-                        $this->settings->update([
+                        $taagerId = (string) (
+                            $json['taagerId']
+                            ?? $json['TagerID']
+                            ?? ($json['user']['TagerID'] ?? $json['user']['taagerId'] ?? $this->settings->taager_id)
+                        );
+                        $refreshToken = $json['refreshToken'] ?? null;
+
+                        $update = [
                             'email' => $email,
                             'bearer_token' => $token,
-                            'taager_id' => (string) ($json['user']['TagerID'] ?? $json['user']['taagerId'] ?? $this->settings->taager_id),
+                            'taager_id' => $taagerId,
                             'last_sync_at' => now(),
-                            'last_sync_status' => 'authenticated',
-                        ]);
+                            'last_sync_status' => 'connected_mode:bearer',
+                        ];
+                        if (is_string($refreshToken) && $refreshToken !== '') {
+                            $update['api_key'] = $refreshToken;
+                        }
 
-                        $this->log('auth_login', 'success', 'تم تسجيل الدخول بنجاح وحفظ التوكن لحساب ' . $email, ['endpoint' => $endpoint, 'email' => $email], ['authenticated' => true]);
+                        $this->settings->update($update);
+                        $this->refreshSettings();
 
-                        return ['ok' => true, 'message' => 'تم تسجيل الدخول وربط حساب تاجر مصر بنجاح'];
+                        $this->log('auth_login', 'success', 'تم تسجيل الدخول بنجاح وحفظ التوكن لحساب ' . $email, ['endpoint' => $endpoint, 'email' => $email, 'taager_id' => $taagerId], ['authenticated' => true]);
+
+                        return ['ok' => true, 'message' => 'تم تسجيل الدخول وربط حساب تاجر مصر بنجاح ✅'];
                     }
                 }
 
-                $lastError = $response->json('msg') ?? $response->json('message') ?? ('HTTP ' . $response->status());
+                $lastError = $response->json('description') ?? $response->json('msg') ?? $response->json('message') ?? ('HTTP ' . $response->status());
             } catch (Throwable $e) {
                 $lastError = $e->getMessage();
             }
@@ -138,7 +158,7 @@ class TaagerService
 
         $this->log('auth_login', 'error', 'فشل تسجيل الدخول في تاجر', ['email' => $email], null, $lastError);
 
-        return ['ok' => false, 'message' => 'تعذر تسجيل الدخول: ' . $lastError . ' — الصق كود الجلسة (Session Token) من taager.com/eg/profile في خانة Bearer Token.'];
+        return ['ok' => false, 'message' => 'تعذر تسجيل الدخول: ' . $lastError];
     }
 
     /**
@@ -153,7 +173,7 @@ class TaagerService
             ];
         }
 
-        $modes = ['raw', 'bearer', 'x-api-key', 'x-auth-token', 'cookie'];
+        $modes = ['bearer', 'raw', 'x-api-key', 'x-auth-token', 'cookie'];
         $lastStatus = 0;
         $lastBody = '';
 
@@ -625,11 +645,13 @@ class TaagerService
                 $variantsList[] = [
                     'label' => $attrLabel ?: (string) ($v['sku'] ?? 'قياسي'),
                     'sku' => (string) ($v['sku'] ?? $product->taager_sku),
+                    'legacy_id' => (string) ($v['variantLegacyId'] ?? $data['productLegacyId'] ?? ''),
                     'in_stock' => (bool) ($v['merchantInfo']['orderable'] ?? true),
                 ];
             }
 
-            $product->update([
+            $realSku = trim((string) ($primary['sku'] ?? ''));
+            $updateData = [
                 'category_id' => $category?->id ?? $product->category_id,
                 'description' => $fullDesc,
                 'short_pitch' => Str::limit(strip_tags($fullDesc), 185) ?: $product->short_pitch,
@@ -639,8 +661,14 @@ class TaagerService
                 'variants' => count($variantsList) ? $variantsList : $product->variants,
                 'stock' => is_numeric($stock) ? (int) $stock : $product->stock,
                 'confirmation_rate' => is_numeric($confRate) ? min(100, (int) round((float) $confRate)) : $product->confirmation_rate,
+                'taager_raw' => $data,
                 'synced_at' => now(),
-            ]);
+            ];
+            if ($realSku !== '' && (!Product::where('taager_sku', $realSku)->where('id', '!=', $product->id)->exists())) {
+                $updateData['taager_sku'] = $realSku;
+            }
+
+            $product->update($updateData);
 
             return $product->fresh('category');
         } catch (Throwable) {
@@ -853,6 +881,7 @@ class TaagerService
                 $variantsList[] = [
                     'label' => $attrLabel ?: $vSku,
                     'sku' => $vSku,
+                    'legacy_id' => (string) ($v['variantLegacyId'] ?? $v['productLegacyId'] ?? ''),
                     'in_stock' => true,
                 ];
             }
@@ -917,53 +946,11 @@ class TaagerService
     }
 
     /**
-     * Push a customer order directly to Taager Egypt API.
+     * Push a customer order directly to Taager Egypt API (/api/order/makeOrderByCart).
      */
     public function pushOrder(Order $order): array
     {
         $order->loadMissing(['items.product', 'governorate']);
-
-        $productsPayload = [];
-        $productIds = [];
-        $productQuantities = [];
-        $productPrices = [];
-
-        foreach ($order->items as $item) {
-            $sku = $item->taager_sku ?: ($item->product?->taager_sku ?? 'UNKNOWN');
-            $productsPayload[] = [
-                'prodID' => $sku,
-                'sku' => $sku,
-                'productQty' => (int) $item->quantity,
-                'quantity' => (int) $item->quantity,
-                'productPrice' => (float) $item->unit_price,
-                'sellingPrice' => (float) $item->unit_price,
-            ];
-            $productIds[] = $sku;
-            $productQuantities[] = (int) $item->quantity;
-            $productPrices[] = (float) $item->unit_price;
-        }
-
-        $payload = [
-            'country' => 'EGY',
-            'receiverName' => $order->customer_name,
-            'phoneNumber' => $this->normalizeEgyptPhone($order->customer_phone),
-            'phoneNumber2' => $order->customer_alt_phone ? $this->normalizeEgyptPhone($order->customer_alt_phone) : '',
-            'province' => $order->governorate_name,
-            'zone' => $order->city_zone ?: '',
-            'streetName' => $order->address,
-            'notes' => trim(($order->notes ? $order->notes . ' | ' : '') . 'Panda Order: ' . $order->order_number),
-            'orderSource' => [
-                'pageName' => 'Panda Shop Egypt',
-                'pageUrl' => config('app.url'),
-                'externalOrderId' => $order->order_number,
-            ],
-            'freeShipping' => $order->shipping_fee <= 0,
-            'cashOnDelivery' => (float) $order->total,
-            'products' => $productsPayload,
-            'productIds' => $productIds,
-            'productQuantities' => $productQuantities,
-            'productPrices' => $productPrices,
-        ];
 
         if (!$this->hasCredentials()) {
             $order->update([
@@ -973,13 +960,97 @@ class TaagerService
             return ['ok' => false, 'local_only' => true, 'message' => 'الطلب محفوظ محلياً.'];
         }
 
+        $productLegacyIds = [];
+        $productIds = [];
+        $productQuantities = [];
+        $productPrices = [];
+
+        foreach ($order->items as $item) {
+            $product = $item->product;
+            $sku = trim((string) ($item->taager_sku ?: ($product?->taager_sku ?? '')));
+            $legacyId = $this->resolveVariantLegacyId($product, $item->variant_label, $sku);
+
+            // Auto-enrich from Taager merchant-info if SKU is placeholder (TG-EG-...) or legacyId is missing
+            if ($product && $product->taager_product_id && ($legacyId === '' || $sku === '' || str_starts_with($sku, 'TG-EG-'))) {
+                $product = $this->enrichProductDetails($product);
+                $sku = trim((string) $product->taager_sku);
+                $legacyId = $this->resolveVariantLegacyId($product, $item->variant_label, $sku);
+                if ($sku !== '' && $sku !== $item->taager_sku) {
+                    $item->update(['taager_sku' => $sku]);
+                }
+            }
+
+            if ($sku === '' || $legacyId === '') {
+                $err = "المنتج ({$item->title}) غير مربوط بـ SKU/LegacyID صالح في تاجر.";
+                $order->update(['taager_sync_status' => 'failed']);
+                $this->log('push_order', 'error', "فشل إرسال الطلب {$order->order_number} لتاجر", ['order_number' => $order->order_number, 'sku' => $sku, 'legacy_id' => $legacyId], null, $err);
+                return ['ok' => false, 'message' => $err];
+            }
+
+            $qty = max(1, (int) $item->quantity);
+            $lineTotal = round((float) $item->unit_price * $qty, 2);
+
+            $productLegacyIds[] = $legacyId;
+            $productIds[] = $sku;
+            $productQuantities[] = $qty;
+            $productPrices[] = $lineTotal;
+        }
+
+        $province = $order->governorate_name ?: ($order->governorate?->name ?? 'القاهرة');
+        $orderProfit = (float) $order->total_profit;
+
+        // Validate & compute exact Taager profit via /api/order/calculate-cost
         try {
-            $res = $this->client()->post('/api/orders', $payload);
+            $costRes = $this->client()->post('/api/order/calculate-cost', [
+                'province' => $province,
+                'products' => $productLegacyIds,
+                'productIds' => $productIds,
+                'productQuantities' => $productQuantities,
+                'productPrices' => $productPrices,
+            ]);
+            if ($costRes->successful()) {
+                $lines = (array) ($costRes->json('data.orderLinesFinancials') ?? []);
+                $calcProfit = 0.0;
+                foreach ($lines as $ln) {
+                    $calcProfit += (float) ($ln['finalProfit'] ?? 0);
+                }
+                if ($calcProfit > 0) {
+                    $orderProfit = round($calcProfit, 2);
+                }
+            }
+        } catch (Throwable) {
+            // Proceed with local profit estimate
+        }
+
+        $payload = [
+            'country' => $this->settings->country_code ?: 'EGY',
+            'receiverName' => $order->customer_name,
+            'phoneNumber' => $this->normalizeEgyptPhone($order->customer_phone),
+            'phoneNumber2' => $order->customer_alt_phone ? $this->normalizeEgyptPhone($order->customer_alt_phone) : '',
+            'province' => $province,
+            'streetName' => $order->address,
+            'notes' => trim(($order->notes ? $order->notes . ' | ' : '') . 'Panda Order: ' . $order->order_number),
+            'orderSource' => [
+                'pageName' => 'Panda Shop Egypt',
+                'pageUrl' => rtrim((string) config('app.url', 'https://pandasmarket.com'), '/'),
+            ],
+            'cashOnDelivery' => (float) $order->total,
+            'orderProfit' => $orderProfit,
+            'products' => $productLegacyIds,
+            'productIds' => $productIds,
+            'productQuantities' => $productQuantities,
+            'productPrices' => $productPrices,
+        ];
+
+        try {
+            $res = $this->client()->post('/api/order/makeOrderByCart', $payload);
 
             if ($res->successful()) {
                 $json = $res->json() ?? [];
                 $taagerOrderId = (string) (
-                    $json['orderID']
+                    $json['order']['orderID']
+                    ?? $json['order']['orderId']
+                    ?? $json['orderID']
                     ?? $json['orderId']
                     ?? $json['id']
                     ?? ($json['data']['orderID'] ?? $json['data']['id'] ?? ('TG-' . $order->id))
@@ -987,19 +1058,19 @@ class TaagerService
 
                 $order->update([
                     'taager_order_id' => $taagerOrderId,
-                    'taager_status' => $json['status'] ?? 'تم استلام الطلب',
+                    'taager_status' => $json['order']['status'] ?? $json['status'] ?? 'order_received',
                     'taager_sync_status' => 'synced',
                     'taager_response' => $json,
                 ]);
 
-                $this->log('push_order', 'success', "تم إرسال الطلب {$order->order_number} لتاجر بنجاح ({$taagerOrderId})", ['order_number' => $order->order_number], $json);
+                $this->log('push_order', 'success', "تم إرسال الطلب {$order->order_number} لتاجر بنجاح ({$taagerOrderId})", ['order_number' => $order->order_number, 'productIds' => $productIds], $json);
 
-                return ['ok' => true, 'taager_order_id' => $taagerOrderId, 'message' => 'تم إرسال الطلب إلى Taager مصر بنجاح!'];
+                return ['ok' => true, 'taager_order_id' => $taagerOrderId, 'message' => "تم إرسال الطلب إلى Taager مصر بنجاح ({$taagerOrderId}) ✅"];
             }
 
             $err = 'HTTP ' . $res->status() . ': ' . Str::limit($res->body(), 350);
-            $order->update(['taager_sync_status' => 'failed']);
-            $this->log('push_order', 'error', "فشل إرسال الطلب {$order->order_number} لتاجر", ['order_number' => $order->order_number], null, $err);
+            $order->update(['taager_sync_status' => 'failed', 'taager_response' => ['http_status' => $res->status(), 'body' => $res->json() ?? $res->body()]]);
+            $this->log('push_order', 'error', "فشل إرسال الطلب {$order->order_number} لتاجر", ['order_number' => $order->order_number, 'productIds' => $productIds], null, $err);
 
             return ['ok' => false, 'message' => 'فشل إرسال الطلب لتاجر: ' . $err];
         } catch (Throwable $e) {
@@ -1007,6 +1078,46 @@ class TaagerService
             $this->log('push_order', 'error', "خطأ شبكة أثناء إرسال الطلب {$order->order_number}", null, null, $e->getMessage());
             return ['ok' => false, 'message' => 'خطأ في الاتصال بتاجر: ' . $e->getMessage()];
         }
+    }
+
+    protected function resolveVariantLegacyId(?Product $product, ?string $variantLabel, string &$sku): string
+    {
+        if (!$product) {
+            return '';
+        }
+
+        $variants = is_array($product->variants) ? $product->variants : [];
+        if ($variantLabel) {
+            foreach ($variants as $v) {
+                if (($v['label'] ?? '') === $variantLabel && !empty($v['legacy_id'])) {
+                    if (!empty($v['sku'])) {
+                        $sku = (string) $v['sku'];
+                    }
+                    return (string) $v['legacy_id'];
+                }
+            }
+        }
+        foreach ($variants as $v) {
+            if (!empty($v['legacy_id'])) {
+                if (!empty($v['sku']) && ($sku === '' || str_starts_with($sku, 'TG-EG-'))) {
+                    $sku = (string) $v['sku'];
+                }
+                return (string) $v['legacy_id'];
+            }
+        }
+
+        $raw = is_array($product->taager_raw) ? $product->taager_raw : [];
+        if (!empty($raw['variantLegacyId'])) {
+            return (string) $raw['variantLegacyId'];
+        }
+        if (!empty($raw['variants'][0]['variantLegacyId'])) {
+            return (string) $raw['variants'][0]['variantLegacyId'];
+        }
+        if (!empty($raw['productLegacyId'])) {
+            return (string) $raw['productLegacyId'];
+        }
+
+        return '';
     }
 
     public function trackOrder(Order $order): array
