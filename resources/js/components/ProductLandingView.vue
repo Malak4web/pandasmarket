@@ -290,7 +290,7 @@
                                 <span class="price-old">{{ formatEGP(cs.original_price) }}</span>
                             </div>
                             <button class="btn btn-primary btn-sm btn-block" @click="addCrossSellToCart(cs)">
-                                أضف للسلة بخصم {{ cs.discount_percent }}% 🛒
+                                أضف بخصم {{ cs.discount_percent }}% 🛒
                             </button>
                         </div>
                     </article>
