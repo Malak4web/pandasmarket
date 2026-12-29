@@ -340,15 +340,19 @@ class TaagerService
 
             $list = $this->extractList($res->json());
             $synced = 0;
+            $activeNames = [];
 
             foreach ($list as $row) {
+                if (array_key_exists('isActive', $row) && !$row['isActive']) {
+                    continue;
+                }
                 $provId = (string) ($row['id'] ?? $row['_id'] ?? '');
                 $name = trim((string) ($row['location'] ?? $row['arabicName'] ?? $row['name'] ?? ''));
                 if ($name === '') {
                     continue;
                 }
 
-                $fee = (float) ($row['shippingRevenue'] ?? $row['shippingCost'] ?? $row['shippingFee'] ?? $this->defaultEgyptShippingFee($name));
+                $fee = (float) ($row['shippingRevenue'] ?? $row['shippingCost'] ?? $row['shippingFee'] ?? $row['revenue'] ?? $this->defaultEgyptShippingFee($name));
 
                 Governorate::updateOrCreate(
                     ['name' => $name],
@@ -359,7 +363,12 @@ class TaagerService
                         'is_active' => true,
                     ]
                 );
+                $activeNames[] = $name;
                 $synced++;
+            }
+
+            if (count($activeNames) > 0) {
+                Governorate::whereNotIn('name', $activeNames)->update(['is_active' => false]);
             }
 
             $this->log('sync_provinces', 'success', "تمت مزامنة {$synced} محافظة من تاجر مصر", null, ['synced' => $synced]);
@@ -996,7 +1005,7 @@ class TaagerService
             $productPrices[] = $lineTotal;
         }
 
-        $province = $order->governorate_name ?: ($order->governorate?->name ?? 'القاهرة');
+        $province = $this->normalizeTaagerProvince($order->governorate_name ?: ($order->governorate?->name ?? 'القاهرة'));
         $orderProfit = (float) $order->total_profit;
 
         // Validate & compute exact Taager profit via /api/order/calculate-cost
@@ -1303,6 +1312,24 @@ class TaagerService
                 ['discount_percent' => 30, 'pitch' => 'عرض حصري لمرة واحدة بعد الطلب: خصم 30% + شحن مجاني مع نفس الشحنة!', 'sort_order' => 1]
             );
         }
+    }
+
+    protected function normalizeTaagerProvince(string $province): string
+    {
+        $p = trim($province);
+        $map = [
+            'الإسكندرية' => 'الأسكندرية',
+            'الاسكندرية' => 'الأسكندرية',
+            'أسيوط' => 'اسيوط',
+            'الإسماعيلية' => 'الاسماعيلية',
+            'بورسعيد' => 'بور سعيد',
+            'السويس' => 'سويس',
+            'المنيا' => 'منيا',
+            'اسوان' => 'أسوان',
+            'الاقصر' => 'الأقصر',
+            'بنى سويف' => 'بني سويف',
+        ];
+        return $map[$p] ?? $p;
     }
 
     protected function normalizeEgyptPhone(string $phone): string
