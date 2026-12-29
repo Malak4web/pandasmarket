@@ -13,6 +13,7 @@ class TaagerSetting extends Model
         'taager_id',
         'api_key',
         'bearer_token',
+        'password_encrypted',
         'default_markup_percent',
         'min_profit_egp',
         'free_shipping_threshold',

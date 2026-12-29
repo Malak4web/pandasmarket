@@ -1,9 +1,9 @@
-name: Daily Taager Egypt Auto-Sync
+name: Automatic Taager Egypt Sync & Keep-Alive (Every 4 Hours)
 
 on:
   schedule:
-    # Runs every day at 01:00 UTC (03:00 AM Cairo Time)
-    - cron: '0 1 * * *'
+    # Runs every 4 hours to keep Taager connection, stock, prices, and provinces 100% aligned
+    - cron: '0 */4 * * *'
   workflow_dispatch:
 
 jobs:

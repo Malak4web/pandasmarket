@@ -50,6 +50,7 @@ class AdminTaagerController extends Controller
                 'taager_id' => $settings->taager_id,
                 'has_api_key' => !empty($settings->api_key),
                 'has_bearer_token' => !empty($settings->bearer_token),
+                'has_auto_reauth' => !empty($settings->password_encrypted),
                 'default_markup_percent' => $settings->default_markup_percent,
                 'min_profit_egp' => $settings->min_profit_egp,
                 'free_shipping_threshold' => (float) $settings->free_shipping_threshold,
@@ -78,7 +79,15 @@ class AdminTaagerController extends Controller
                 ]),
                 'webhooks' => WcWebhook::orderByDesc('id')->get(['id', 'name', 'status', 'topic', 'delivery_url', 'created_at']),
             ],
-            'orders' => Order::with('items.product:id,slug,primary_image,taager_sku')->orderByDesc('id')->limit(50)->get(),
+            'orders' => Order::with('items.product:id,slug,primary_image,taager_sku')
+                ->orderByDesc('id')
+                ->limit(50)
+                ->get()
+                ->map(function (Order $o) {
+                    $arr = $o->toArray();
+                    $arr['sync_diagnosis'] = TaagerService::explainOrderSyncIssue($o);
+                    return $arr;
+                }),
             'products' => Product::with('category:id,name,icon')->where('is_active', true)->orderByDesc('id')->limit(100)->get(),
             'categories' => Category::where('is_active', true)->orderBy('sort_order')->limit(200)->get(),
             'sync_logs' => TaagerSyncLog::orderByDesc('id')->limit(25)->get(),
@@ -226,9 +235,13 @@ class AdminTaagerController extends Controller
     public function pushOrder(Order $order, TaagerService $taager): JsonResponse
     {
         $res = $taager->pushOrder($order);
+        $fresh = $order->fresh('items.product:id,slug,primary_image,taager_sku');
+        $orderArr = $fresh->toArray();
+        $orderArr['sync_diagnosis'] = TaagerService::explainOrderSyncIssue($fresh);
+
         return response()->json([
             ...$res,
-            'order' => $order->fresh('items'),
+            'order' => $orderArr,
         ], ($res['ok'] ?? false) ? 200 : 422);
     }
 

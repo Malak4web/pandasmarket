@@ -29,7 +29,14 @@
             <div>
                 <h1 style="font-size:26px; font-weight:900;">🔗 لوحة التحكم والربط الكامل مع Taager مصر (EGY)</h1>
                 <p style="font-size:13.5px; color:var(--muted);">
-                    إدارة المزامنة الحية للمنتجات والتصنيفات والمحافظات وإرسال الطلبات تلقائياً إلى Taager API
+                    مزامنة تلقائية كل 4 ساعات • تجديد تلقائي للجلسة • مطابقة لحظية للأسعار والمخزون مع تاجر
+                    <span
+                        class="status-pill"
+                        :class="settings.has_auto_reauth ? 'pill-success' : 'pill-warn'"
+                        style="margin-right:8px;"
+                    >
+                        {{ settings.has_auto_reauth ? '🟢 اتصال دائم وتجديد تلقائي مفعّل' : '🟡 سجل الدخول بحساب تاجر مرة واحدة لتفعيل التجديد التلقائي الدائم' }}
+                    </span>
                 </p>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -293,8 +300,13 @@
                                 </span>
                                 <div v-if="o.taager_order_id" style="font-size:11.5px; color:var(--ink); font-weight:800; margin-top:3px;">{{ o.taager_order_id }}</div>
                                 <div v-if="o.taager_status" style="font-size:11px; color:var(--muted);">{{ o.taager_status }}</div>
-                                <div v-if="o.taager_sync_status === 'failed' && extractTaagerError(o)" style="font-size:11px; color:var(--danger); max-width:200px; margin-top:3px; line-height:1.35;">
-                                    {{ extractTaagerError(o) }}
+                                <div
+                                    v-if="o.sync_diagnosis"
+                                    style="margin-top:5px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:6px 8px; max-width:250px; line-height:1.45;"
+                                >
+                                    <div style="font-size:11.5px; font-weight:900; color:#b91c1c;">⚠️ {{ o.sync_diagnosis.title }}</div>
+                                    <div style="font-size:11px; color:#7f1d1d; margin-top:2px;">{{ o.sync_diagnosis.detail }}</div>
+                                    <div style="font-size:10.5px; color:#991b1b; font-weight:700; margin-top:3px;">💡 {{ o.sync_diagnosis.action }}</div>
                                 </div>
                             </td>
                             <td>
@@ -399,6 +411,22 @@
                     <div style="display:flex; gap:8px;">
                         <button class="btn btn-soft btn-sm" @click="copyOrderDetails(selectedOrder)">📋 نسخ التفاصيل</button>
                         <button class="btn btn-soft btn-sm" @click="selectedOrder = null">✕</button>
+                    </div>
+                </div>
+
+                <!-- Clear Human-Readable Sync Failure Diagnosis Banner -->
+                <div
+                    v-if="selectedOrder.sync_diagnosis"
+                    style="background:#fef2f2; border:1.5px solid #fca5a5; border-radius:14px; padding:14px; margin-bottom:14px;"
+                >
+                    <div style="font-weight:900; font-size:15px; color:#b91c1c; margin-bottom:4px;">
+                        ⚠️ سبب عدم وصول الطلب لتاجر: {{ selectedOrder.sync_diagnosis.title }}
+                    </div>
+                    <div style="font-size:13px; color:#7f1d1d; margin-bottom:6px;">
+                        {{ selectedOrder.sync_diagnosis.detail }}
+                    </div>
+                    <div style="font-size:13px; font-weight:800; color:#991b1b; background:#fee2e2; padding:8px 10px; border-radius:8px;">
+                        💡 الحل: {{ selectedOrder.sync_diagnosis.action }}
                     </div>
                 </div>
 

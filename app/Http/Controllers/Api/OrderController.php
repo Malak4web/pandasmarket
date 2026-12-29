@@ -48,7 +48,7 @@ class OrderController extends Controller
         $settings = TaagerSetting::current();
         $governorate = Governorate::findOrFail($validated['governorate_id']);
 
-        $order = DB::transaction(function () use ($validated, $governorate, $settings) {
+        $order = DB::transaction(function () use ($validated, $governorate, $settings, $taager) {
             $subtotal = 0;
             $totalWholesale = 0;
             $bundleFreeShipping = false;
@@ -56,6 +56,10 @@ class OrderController extends Controller
 
             foreach ($validated['items'] as $row) {
                 $product = Product::findOrFail($row['product_id']);
+                // Live pre-order alignment with Taager if product hasn't been verified in the last 5 minutes
+                if ($product->taager_product_id && $taager->hasCredentials() && (!$product->synced_at || $product->synced_at->lt(now()->subMinutes(5)))) {
+                    $product = $taager->enrichProductDetails($product);
+                }
                 if (!$product->is_active || $product->stock <= 0) {
                     abort(422, "عذراً، المنتج ({$product->title}) غير متاح حالياً في المخزن.");
                 }

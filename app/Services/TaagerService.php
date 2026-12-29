@@ -10,6 +10,8 @@ use App\Models\ProductCrossSell;
 use App\Models\TaagerSetting;
 use App\Models\TaagerSyncLog;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Throwable;
@@ -31,7 +33,90 @@ class TaagerService
 
     public function hasCredentials(): bool
     {
-        return !empty($this->settings->bearer_token) || !empty($this->settings->api_key);
+        return !empty($this->settings->bearer_token) || !empty($this->settings->api_key) || !empty($this->settings->password_encrypted);
+    }
+
+    /**
+     * Send an authenticated request to Taager API with automatic 401/403 token refresh & re-login retry!
+     */
+    protected function authorizedRequest(string $method, string $uri, array $data = []): Response
+    {
+        $send = function () use ($method, $uri, $data): Response {
+            $req = $this->client();
+            return match (strtolower($method)) {
+                'post' => $req->post($uri, $data),
+                'put' => $req->put($uri, $data),
+                'patch' => $req->patch($uri, $data),
+                'delete' => $req->delete($uri, $data),
+                default => $req->get($uri, $data),
+            };
+        };
+
+        $res = $send();
+        if (in_array($res->status(), [401, 403], true) && $this->attemptAutoReauth()) {
+            $res = $send();
+        }
+        return $res;
+    }
+
+    /**
+     * Keep Taager connection always alive: tries refreshToken first, then encrypted merchant login.
+     */
+    public function attemptAutoReauth(): bool
+    {
+        $baseUrl = rtrim($this->settings->api_base_url ?: 'https://merchant.api.taager.com', '/');
+        $refreshToken = trim((string) ($this->settings->api_key ?? ''));
+
+        // 1. Try Taager refresh-token endpoints first
+        if ($refreshToken !== '') {
+            foreach (['/api/users/refresh-token', '/api/auth/refresh', '/api/users/refresh'] as $ep) {
+                try {
+                    $r = Http::baseUrl($baseUrl)
+                        ->withHeaders([
+                            'Accept' => 'application/json',
+                            'Content-Type' => 'application/json',
+                            'country' => $this->settings->country_code ?: 'EGY',
+                            'platform' => 'web',
+                            'version' => '1.0.0',
+                        ])
+                        ->timeout(15)
+                        ->post($ep, ['refreshToken' => $refreshToken]);
+
+                    if ($r->successful()) {
+                        $j = $r->json() ?? [];
+                        $newToken = $j['jwtToken'] ?? $j['accessToken'] ?? $j['token'] ?? ($j['data']['jwtToken'] ?? $j['data']['accessToken'] ?? null);
+                        if (is_string($newToken) && $newToken !== '') {
+                            $upd = [
+                                'bearer_token' => $newToken,
+                                'last_sync_status' => 'connected_mode:bearer',
+                            ];
+                            if (!empty($j['refreshToken']) && is_string($j['refreshToken'])) {
+                                $upd['api_key'] = $j['refreshToken'];
+                            }
+                            $this->settings->update($upd);
+                            $this->refreshSettings();
+                            $this->log('auto_refresh_token', 'success', 'تم تجديد جلسة تاجر تلقائياً بدون انقطاع ✅');
+                            return true;
+                        }
+                    }
+                } catch (Throwable) {
+                    // Try next strategy
+                }
+            }
+        }
+
+        // 2. Fallback: silently re-login using encrypted merchant credentials (if saved)
+        if (!empty($this->settings->email) && !empty($this->settings->password_encrypted)) {
+            try {
+                $plainPassword = Crypt::decryptString($this->settings->password_encrypted);
+                $res = $this->login($this->settings->email, $plainPassword);
+                return (bool) ($res['ok'] ?? false);
+            } catch (Throwable) {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     protected string $authMode = 'raw';
@@ -135,6 +220,7 @@ class TaagerService
                         $update = [
                             'email' => $email,
                             'bearer_token' => $token,
+                            'password_encrypted' => Crypt::encryptString($password),
                             'taager_id' => $taagerId,
                             'last_sync_at' => now(),
                             'last_sync_status' => 'connected_mode:bearer',
@@ -225,7 +311,7 @@ class TaagerService
         }
 
         try {
-            $res = $this->client()->get('/api/categories', ['active' => 'true']);
+            $res = $this->authorizedRequest('get', '/api/categories', ['active' => 'true']);
             if (!$res->successful()) {
                 $err = 'HTTP ' . $res->status() . ': ' . Str::limit($res->body(), 300);
                 $this->log('sync_categories', 'error', 'فشل سحب التصنيفات من تاجر', null, null, $err);
@@ -333,7 +419,7 @@ class TaagerService
         }
 
         try {
-            $res = $this->client()->get('/provinces', ['country' => 'EGY']);
+            $res = $this->authorizedRequest('get', '/provinces', ['country' => 'EGY']);
             if (!$res->successful()) {
                 $err = 'HTTP ' . $res->status() . ': ' . Str::limit($res->body(), 300);
                 $this->log('sync_provinces', 'error', 'فشل سحب المحافظات من تاجر', null, null, $err);
@@ -513,7 +599,7 @@ class TaagerService
 
         for ($page = 1; $page <= 15; $page++) {
             try {
-                $res = $this->client()->get('/api/products/variants', [
+                $res = $this->authorizedRequest('get', '/api/products/variants', [
                     'pageSize' => $pageSize,
                     'page' => $page,
                     'sortBy' => 'introducedAt',
@@ -567,7 +653,7 @@ class TaagerService
         }
 
         try {
-            $res = $this->client()->get('/api/products/variants', $params);
+            $res = $this->authorizedRequest('get', '/api/products/variants', $params);
             if (!$res->successful()) {
                 $err = 'HTTP ' . $res->status() . ': ' . Str::limit($res->body(), 300);
                 $this->log('sync_products', 'error', 'فشل سحب المنتجات من تاجر مصر', $params, null, $err);
@@ -617,7 +703,7 @@ class TaagerService
         }
 
         try {
-            $res = $this->client()->get("/api/products/{$product->taager_product_id}/merchant-info");
+            $res = $this->authorizedRequest('get', "/api/products/{$product->taager_product_id}/merchant-info");
             if (!$res->successful()) {
                 return $product;
             }
@@ -678,7 +764,18 @@ class TaagerService
 
             $realSku = trim((string) ($primary['sku'] ?? ''));
             $finalStock = is_numeric($stock) ? (int) $stock : $product->stock;
-            $isAvailable = $anyOrderable && $finalStock > 0;
+            $isAvailable = $anyOrderable && $finalStock > 0 && empty($data['lockInfo']['isLocked']);
+
+            // Keep wholesale, selling price, profit & bundles 100% aligned with Taager live financials
+            $fin = is_array($primary['financials'] ?? null) ? $primary['financials'] : [];
+            $liveWholesale = (float) ($fin['originalPrice'] ?? $product->taager_wholesale_price);
+            $liveTaagerPrice = (float) ($fin['price'] ?? 0);
+            $minProfit = max((float) ($fin['profit'] ?? 50), (float) ($this->settings->min_profit_egp ?? 60));
+            $markupPrice = $liveWholesale > 0 ? round($liveWholesale * (1 + (($this->settings->default_markup_percent ?? 35) / 100))) : (float) $product->selling_price;
+            $liveSelling = max($liveTaagerPrice, $markupPrice, $liveWholesale + $minProfit);
+            $liveSelling = ceil($liveSelling / 5) * 5;
+            $liveCompareAt = ceil(($liveSelling * 1.25) / 5) * 5;
+
             $updateData = [
                 'category_id' => $category?->id ?? $product->category_id,
                 'description' => $fullDesc,
@@ -687,6 +784,11 @@ class TaagerService
                 'primary_image' => $images[0] ?? $product->primary_image,
                 'gallery' => count($images) ? $images : $product->gallery,
                 'variants' => count($variantsList) ? $variantsList : $product->variants,
+                'taager_wholesale_price' => $liveWholesale > 0 ? $liveWholesale : $product->taager_wholesale_price,
+                'selling_price' => $liveSelling > 0 ? $liveSelling : $product->selling_price,
+                'compare_at_price' => $liveCompareAt > 0 ? $liveCompareAt : $product->compare_at_price,
+                'profit' => max(0, $liveSelling - $liveWholesale),
+                'bundle_offers' => $this->buildBundles($liveSelling, $fin['tieredPricing'] ?? null, $liveWholesale),
                 'stock' => $isAvailable ? $finalStock : 0,
                 'is_active' => $isAvailable,
                 'confirmation_rate' => is_numeric($confRate) ? min(100, (int) round((float) $confRate)) : $product->confirmation_rate,
@@ -1073,7 +1175,7 @@ class TaagerService
 
         // Validate & compute exact Taager profit via /api/order/calculate-cost
         try {
-            $costRes = $this->client()->post('/api/order/calculate-cost', [
+            $costRes = $this->authorizedRequest('post', '/api/order/calculate-cost', [
                 'province' => $province,
                 'products' => $productLegacyIds,
                 'productIds' => $productIds,
@@ -1120,7 +1222,7 @@ class TaagerService
         ];
 
         try {
-            $res = $this->client()->post('/api/order/makeOrderByCart', $payload);
+            $res = $this->authorizedRequest('post', '/api/order/makeOrderByCart', $payload);
 
             // Auto-recover if Taager returns a price_error with an explicit minimum price
             if (!$res->successful() && $res->status() === 409) {
@@ -1143,7 +1245,7 @@ class TaagerService
                         }
                     }
                     if ($adjusted) {
-                        $res = $this->client()->post('/api/order/makeOrderByCart', $payload);
+                        $res = $this->authorizedRequest('post', '/api/order/makeOrderByCart', $payload);
                     }
                 } elseif ($errCode === 'product_not_available' && preg_match('/Product\s+([A-Z0-9\-_]+)\s+is not available/i', $errMsg, $am)) {
                     // Mark that specific variant out of stock; deactivate whole product only if no variants remain in stock
@@ -1257,7 +1359,7 @@ class TaagerService
 
         try {
             $encodedId = rawurlencode($order->taager_order_id);
-            $res = $this->client()->get("/admin/orders/{$encodedId}/status-tracking");
+            $res = $this->authorizedRequest('get', "/admin/orders/{$encodedId}/status-tracking");
             if ($res->successful()) {
                 $json = $res->json() ?? [];
                 $taagerStatus = (string) ($json['status'] ?? $json['currentStatus'] ?? ($json['data']['status'] ?? $order->taager_status));
@@ -1332,11 +1434,106 @@ class TaagerService
         return 'https://media.taager.com/' . ltrim($url, '/');
     }
 
+    /**
+     * Translate any Taager sync error / status into a crystal-clear Arabic explanation + action for Admin UI.
+     */
+    public static function explainOrderSyncIssue(Order $order): ?array
+    {
+        if ($order->taager_sync_status === 'synced' && !empty($order->taager_order_id)) {
+            return null;
+        }
+
+        $resp = is_array($order->taager_response) ? $order->taager_response : [];
+        $httpStatus = (int) ($resp['http_status'] ?? 0);
+        $body = $resp['body'] ?? $resp;
+        $errCode = is_array($body) ? (string) ($body['errorCode'] ?? '') : '';
+        $msg = is_array($body)
+            ? (string) ($body['msg'] ?? $body['message'] ?? $body['description'] ?? $body['error'] ?? '')
+            : (is_string($body) ? $body : '');
+
+        if ($errCode === 'product_not_available' || str_contains($msg, 'is not available')) {
+            preg_match('/Product\s+([A-Z0-9\-_]+)/i', $msg, $m);
+            $sku = $m[1] ?? '';
+            return [
+                'code' => 'product_not_available',
+                'title' => 'المنتج أو المقاس غير متاح حالياً في مخزن تاجر',
+                'detail' => $sku ? "كود المنتج ({$sku}) نفد من مخزن تاجر أو تم إيقافه مؤقتاً." : 'أحد المنتجات في الطلب غير متاح حالياً في تاجر.',
+                'action' => 'تم إيقاف المقاس/المنتج تلقائياً من المتجر. تواصل مع العميل على واتساب لاختيار مقاس أو منتج بديل.',
+            ];
+        }
+
+        if ($errCode === 'price_error' || str_contains(strtolower($msg), 'minimum price')) {
+            return [
+                'code' => 'price_error',
+                'title' => 'سعر البيع أقل من الحد الأدنى المسموح في تاجر',
+                'detail' => $msg ?: 'سعر أحد المنتجات بعد الخصم أقل من الحد الأدنى المسموح به في تاجر.',
+                'action' => 'اضغط "إرسال لتاجر" الآن — النظام هيعدّل السعر تلقائياً للحد المسموح ويبعته.',
+            ];
+        }
+
+        if (in_array($httpStatus, [401, 403], true) || str_contains(strtolower($msg), 'unauthorized') || str_contains(strtolower($msg), 'token')) {
+            return [
+                'code' => 'auth_expired',
+                'title' => 'انتهت صلاحية جلسة تاجر (Token)',
+                'detail' => 'تاجر رفض الاتصال بسبب انتهاء صلاحية التوكن.',
+                'action' => 'سجّل الدخول مرة واحدة بحساب تاجر من تبويب الربط (هيتم حفظه مشفّر للتجديد التلقائي)، ثم اضغط "إرسال لتاجر".',
+            ];
+        }
+
+        if (str_contains(strtolower($msg), 'province') || str_contains(strtolower($msg), 'phone') || str_contains(strtolower($msg), 'address')) {
+            return [
+                'code' => 'shipping_data_error',
+                'title' => 'خطأ في بيانات التوصيل (المحافظة / العنوان / الموبايل)',
+                'detail' => $msg,
+                'action' => 'راجع بيانات العميل والمحافظة وتأكد من صحتها ثم أعد الإرسال.',
+            ];
+        }
+
+        if ($httpStatus >= 500) {
+            return [
+                'code' => 'taager_server_error',
+                'title' => 'عطل مؤقت في سيرفر تاجر (HTTP ' . $httpStatus . ')',
+                'detail' => $msg ?: 'سيرفر تاجر لم يستجب بشكل صحيح لحظة تسجيل الطلب.',
+                'action' => 'اضغط زر "إرسال لتاجر" لإعادة المحاولة الآن.',
+            ];
+        }
+
+        if ($order->taager_sync_status === 'local_only' || $order->taager_sync_status === 'pending') {
+            return [
+                'code' => 'not_pushed_yet',
+                'title' => 'الطلب محفوظ في المتجر ولم يُرسل لتاجر بعد',
+                'detail' => $order->taager_status ?: 'بانتظار الإرسال لتاجر.',
+                'action' => 'تأكد من تفعيل "إرسال فوري لتاجر" في الإعدادات واضغط "إرسال لتاجر".',
+            ];
+        }
+
+        return [
+            'code' => $errCode ?: 'unknown_error',
+            'title' => 'لم يتم قبول الطلب في تاجر' . ($httpStatus ? " (HTTP {$httpStatus})" : ''),
+            'detail' => $msg ?: 'حدث خطأ غير متوقع أثناء إرسال الطلب لتاجر.',
+            'action' => 'راجع تفاصيل الرد بالأسفل أو اضغط "إرسال لتاجر" لإعادة المحاولة.',
+        ];
+    }
+
     protected function buildBundles(float $price, mixed $tieredPricing = null, float $wholesale = 0): array
     {
         $minSafeUnit = $wholesale > 0 ? (ceil(max($wholesale + 35, $wholesale * 1.15) / 5) * 5) : 0;
         $twoUnit = max($minSafeUnit, ceil(($price * 0.88) / 5) * 5);
         $threeUnit = max($minSafeUnit, ceil(($price * 0.80) / 5) * 5);
+
+        // Align with Taager's official tieredPricing when provided and safe
+        if (is_array($tieredPricing)) {
+            foreach ($tieredPricing as $tier) {
+                $q = (int) ($tier['quantity'] ?? 0);
+                $tp = (float) ($tier['price'] ?? 0);
+                if ($q === 2 && $tp >= ($minSafeUnit * 2)) {
+                    $twoUnit = ceil(($tp / 2) / 5) * 5;
+                } elseif ($q === 3 && $tp >= ($minSafeUnit * 3)) {
+                    $threeUnit = ceil(($tp / 3) / 5) * 5;
+                }
+            }
+        }
+
         $twoTotal = $twoUnit * 2;
         $threeTotal = $threeUnit * 3;
 
