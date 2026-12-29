@@ -67,17 +67,15 @@
             <form @submit.prevent="submitQuickOrder" class="m-quick-form">
                 <div class="m-quick-row">
                     <input v-model="form.customer_name" class="form-control" placeholder="الاسم بالكامل *" required />
-                    <input v-model="form.customer_phone" type="tel" class="form-control" placeholder="الموبايل (01xxxxxxxxx) *" required />
+                    <input v-model="form.customer_phone" type="tel" class="form-control" placeholder="رقم الموبايل *" required />
                 </div>
-                <div class="m-quick-row">
-                    <select v-model="form.governorate_id" class="form-control" required>
-                        <option value="" disabled>اختر المحافظة *</option>
-                        <option v-for="g in store.governorates" :key="g.id" :value="g.id">
-                            {{ g.name }} ({{ formatEGP(g.shipping_fee) }})
-                        </option>
-                    </select>
-                    <input v-model="form.address" class="form-control" placeholder="العنوان بالتفصيل *" required />
-                </div>
+                <select v-model="form.governorate_id" class="form-control" required>
+                    <option value="" disabled>اختر المحافظة *</option>
+                    <option v-for="g in store.governorates" :key="g.id" :value="g.id">
+                        {{ g.name }} ({{ formatEGP(g.shipping_fee) }})
+                    </option>
+                </select>
+                <input v-model="form.address" class="form-control" placeholder="العنوان بالتفصيل (الحي، الشارع، العمارة) *" required />
 
                 <div class="m-quick-summary">
                     <div>

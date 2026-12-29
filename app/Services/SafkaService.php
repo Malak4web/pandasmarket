@@ -412,8 +412,12 @@ class SafkaService
         $images = array_values(array_unique(array_filter($images)));
         $primaryImg = $images[0] ?? 'https://safka.fra1.cdn.digitaloceanspaces.com/media/products/placeholder.jpg';
 
-        // Description & FAQs
-        $descPlain = trim(html_entity_decode(strip_tags((string) ($raw['description'] ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        // Description & FAQs (preserve spaces/newlines across HTML block tags)
+        $rawHtmlDesc = (string) ($raw['description'] ?? '');
+        $spacedDesc = preg_replace('/<(?:br\s*\/?|\/p|\/div|\/li|\/h[1-6])>/i', "\n", $rawHtmlDesc);
+        $descPlain = trim(html_entity_decode(strip_tags((string) $spacedDesc), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $descPlain = preg_replace("/[ \t]+/", ' ', $descPlain);
+        $descPlain = preg_replace("/\n{3,}/", "\n\n", $descPlain);
         $desc = $descPlain !== '' ? $descPlain : ($title . "\n\nمنتج أصلي متوفر بشحن سريع لجميع محافظات مصر والدفع عند الاستلام مع المعاينة.");
         $shortPitch = Str::limit(preg_replace('/\s+/', ' ', $desc), 185);
 
@@ -813,7 +817,8 @@ class SafkaService
 
     protected function buildLandingFeatures(string $desc): array
     {
-        $lines = array_values(array_filter(array_map('trim', preg_split('/[\r\n•\-]+/u', $desc))));
+        // Split only on newlines, bullets, or spaced dashes (never inside hyphenated words like Type-C / USB-C)
+        $lines = array_values(array_filter(array_map('trim', preg_split('/(?:[\r\n•]+|\s+-\s+)/u', $desc)), fn ($s) => mb_strlen($s) >= 8));
         $picked = array_slice($lines, 0, 5);
         if (count($picked) < 3) {
             return [

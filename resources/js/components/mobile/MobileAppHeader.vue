@@ -6,7 +6,7 @@
                 <img src="/images/brand/panda-3d-ar-dark.png" alt="باندا" class="m-logo-3d" />
                 <div class="m-location-pill">
                     <span>📍</span>
-                    <span>التوصيل لكل مصر</span>
+                    <span>كل مصر</span>
                 </div>
             </div>
 
@@ -37,7 +37,7 @@
             <button type="button" class="m-search-trigger" @click="openSearch">
                 <span class="m-search-ico">🔍</span>
                 <span class="m-search-placeholder">
-                    {{ store.searchQuery ? `بحث: ${store.searchQuery}` : 'ابحث عن ساعة، دفاية، جاكيت، كبة...' }}
+                    {{ store.searchQuery ? `بحث: ${store.searchQuery}` : 'ابحث في متجر باندا...' }}
                 </span>
                 <span v-if="store.searchQuery" class="m-search-clear" @click.stop="clearSearch">✕</span>
                 <span v-else class="m-search-tag">توصيل سريع</span>

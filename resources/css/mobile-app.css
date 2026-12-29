@@ -6,7 +6,7 @@
 .is-mobile-app {
     background: var(--bg);
     min-height: 100dvh;
-    padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(114px + env(safe-area-inset-bottom, 0px));
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
 }
@@ -351,15 +351,15 @@
 
 .m-hero-card {
     position: relative;
-    flex: 0 0 92%;
-    height: 205px;
+    flex: 0 0 94%;
+    height: 222px;
     border-radius: 20px;
     overflow: hidden;
     scroll-snap-align: center;
     background: var(--brand-charcoal);
     box-shadow: var(--shadow-md);
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     cursor: pointer;
 }
 .m-hero-card-bg {
@@ -375,16 +375,17 @@
     inset: 0;
     background: linear-gradient(
         270deg,
-        rgba(33, 29, 27, 0.94) 0%,
-        rgba(33, 29, 27, 0.78) 54%,
-        rgba(33, 29, 27, 0.14) 100%
+        rgba(33, 29, 27, 0.97) 0%,
+        rgba(33, 29, 27, 0.90) 46%,
+        rgba(33, 29, 27, 0.35) 66%,
+        rgba(33, 29, 27, 0.05) 100%
     );
 }
 .m-hero-card-body {
     position: relative;
     z-index: 2;
-    padding: 16px;
-    max-width: 72%;
+    padding: 15px 16px;
+    max-width: 61%;
     color: var(--brand-cream);
 }
 .m-hero-card-top {
@@ -454,20 +455,18 @@
 /* 3. Horizontal Trust Pills */
 .m-trust-pills {
     display: flex;
-    gap: 8px;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    gap: 6px;
     padding: 0 14px;
-    scrollbar-width: none;
 }
-.m-trust-pills::-webkit-scrollbar { display: none; }
 
 .m-trust-pill {
     flex-shrink: 0;
     background: #fff;
     border: 1px solid var(--border);
     border-radius: 999px;
-    padding: 6px 12px;
-    font-size: 11.5px;
+    padding: 5px 10px;
+    font-size: 11px;
     font-weight: 700;
     color: var(--ink);
     white-space: nowrap;
@@ -658,20 +657,18 @@
 
 .m-sort-chips {
     display: flex;
-    gap: 8px;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    gap: 6px;
     padding-bottom: 12px;
-    scrollbar-width: none;
 }
-.m-sort-chips::-webkit-scrollbar { display: none; }
 
 .m-sort-chip {
     flex-shrink: 0;
     background: #fff;
     border: 1.5px solid var(--border);
     border-radius: 999px;
-    padding: 6px 13px;
-    font-size: 12.5px;
+    padding: 5px 11px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--ink);
     cursor: pointer;
@@ -780,6 +777,7 @@
     font-size: 13px;
     font-weight: 700;
     line-height: 1.45;
+    min-height: 37px;
     color: var(--ink);
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -789,7 +787,8 @@
 .m-price-line {
     display: flex;
     align-items: baseline;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 5px;
     margin-top: auto;
     padding-top: 2px;
 }
@@ -799,7 +798,7 @@
     color: var(--ink);
 }
 .m-price-line span {
-    font-size: 11px;
+    font-size: 11.5px;
     color: var(--muted);
     text-decoration: line-through;
 }

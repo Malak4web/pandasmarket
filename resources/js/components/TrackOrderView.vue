@@ -9,20 +9,21 @@
                 />
                 <div>
                     <h1 style="font-size:23px; font-weight:900; margin-bottom:4px;">📦 تتبع شحنتك مع باندا لحظة بلحظة</h1>
-                    <p style="font-size:14px; color:var(--muted);">
-                        اكتب رقم الطلب (مثل PN-...) أو رقم الموبايل المصري اللي طلبت بيه لمعرفة حالة الشحنة فوراً.
+                    <p style="font-size:14px; color:var(--muted); line-height:1.7;">
+                        اكتب رقم الطلب (مثل <span dir="ltr" style="font-weight:800; color:var(--ink);">PN-261229-XXXX</span>) أو رقم الموبايل المصري لمعرفة حالة الشحنة فوراً.
                     </p>
                 </div>
             </div>
 
-            <form @submit.prevent="searchOrder" style="display:flex; gap:10px;">
+            <form @submit.prevent="searchOrder" style="display:flex; gap:10px; flex-wrap:wrap;">
                 <input
                     v-model="query"
                     class="form-control"
-                    placeholder="رقم الطلب أو رقم الموبايل (01xxxxxxxxx)"
+                    style="flex:1; min-width:200px;"
+                    placeholder="رقم الطلب أو رقم الموبايل"
                     required
                 />
-                <button class="btn btn-primary" :disabled="loading">
+                <button class="btn btn-primary" style="flex-shrink:0;" :disabled="loading">
                     {{ loading ? 'جاري البحث...' : 'تتبع الآن 🔍' }}
                 </button>
             </form>

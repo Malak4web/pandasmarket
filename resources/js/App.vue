@@ -138,7 +138,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted } from 'vue';
+import { computed, watch, onMounted } from 'vue';
 import { store, cartCount, navigate, notify, bootstrapShop, formatEGP, getWhatsAppUrl } from './store';
 import StorefrontView from './components/StorefrontView.vue';
 import ProductLandingView from './components/ProductLandingView.vue';
@@ -167,4 +167,11 @@ function copyCoupon(code) {
 onMounted(() => {
     bootstrapShop();
 });
+
+watch(
+    () => Boolean(store.cartOpen || store.mobileCategoriesOpen || store.mobileSearchOpen || store.quickOrderProduct),
+    (locked) => {
+        document.body.style.overflow = locked ? 'hidden' : '';
+    }
+);
 </script>

@@ -1,9 +1,9 @@
 <template>
     <div v-if="store.cartOpen" class="overlay" @click.self="store.cartOpen = false">
         <div class="drawer">
-            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;">
-                <h2 style="font-size:20px; font-weight:900;">🛒 سلة التسوق السريعة ({{ cartCount }})</h2>
-                <button class="btn btn-soft btn-sm" @click="store.cartOpen = false">✕ إغلاق</button>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;">
+                <h2 style="font-size:18px; font-weight:900; line-height:1.3;">🛒 سلة التسوق ({{ cartCount }})</h2>
+                <button class="btn btn-soft btn-sm" style="flex-shrink:0;" @click="store.cartOpen = false">✕ إغلاق</button>
             </div>
 
             <!-- Free Shipping Progress Bar -->
@@ -48,7 +48,7 @@
                     >
                         <img :src="item.primary_image" style="width:60px; height:60px; border-radius:10px; object-fit:cover; flex-shrink:0;" />
                         <div style="flex:1; min-width:0;">
-                            <div style="font-weight:800; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                            <div style="font-weight:800; font-size:13px; line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">
                                 {{ item.title }}
                             </div>
                             <div v-if="item.variant_label" style="font-size:11.5px; color:var(--muted);">{{ item.variant_label }}</div>
