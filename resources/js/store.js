@@ -56,10 +56,14 @@ export function setAdminToken(token, user = null) {
     }
 }
 
+const INFO_PAGES = ['about', 'contact', 'returns', 'shipping', 'privacy'];
+
 export function parseRoute(pathname) {
     const clean = pathname.replace(/\/+$/, '') || '/';
     if (clean === '/admin') return { name: 'admin', params: {} };
     if (clean === '/track') return { name: 'track', params: {} };
+    const pageSlug = clean.replace(/^\//, '');
+    if (INFO_PAGES.includes(pageSlug)) return { name: 'page', params: { page: pageSlug } };
     const m = clean.match(/^\/p\/([^/]+)$/);
     if (m) return { name: 'product', params: { slug: decodeURIComponent(m[1]) } };
     return { name: 'home', params: {} };
@@ -196,4 +200,76 @@ export async function bootstrapShop() {
 
 export function formatEGP(val) {
     return `${Math.round(Number(val || 0)).toLocaleString('ar-EG')} ج.م`;
+}
+
+/**
+ * Detect whether a product title already represents a multi-piece set, pack, or bundle offer.
+ */
+export function isSetOrBundleTitle(title = '') {
+    return /(عرض|طقم|مجموعة|باكدج|باك|ثلاث|ثلاثة|قطعتين|قطع|عدد\s*[2-9]|[2-9]\s*قطع)/u.test(String(title || ''));
+}
+
+/**
+ * Return a crystal-clear Arabic bundle label so multi-piece offers (e.g. "عرض ثلاث قطع سكاكين")
+ * never confuse customers with "قطعة / قطعتين / 3 قطع".
+ */
+export function formatBundleLabel(qty, productTitle = '', short = false) {
+    const isSet = isSetOrBundleTitle(productTitle);
+    if (qty === 1) {
+        if (short) return isSet ? 'عرض واحد' : 'قطعة واحدة';
+        return isSet ? 'عرض واحد (نفس العرض المعلن)' : 'قطعة واحدة';
+    }
+    if (qty === 2) {
+        if (short) return isSet ? 'عرضين (-12%)' : 'قطعتين (-12%)';
+        return isSet ? 'عرضين (×2) — وفر 12%' : 'قطعتين (وفر 12%)';
+    }
+    if (qty === 3) {
+        if (short) return isSet ? '3 عروض (-20%)' : '3 قطع (-20%)';
+        return isSet ? '3 عروض (×3) — وفر 20% + شحن مجاني' : '3 قطع (وفر 20% + شحن مجاني)';
+    }
+    return isSet ? `${qty} عروض` : `${qty} قطع`;
+}
+
+/**
+ * Filter out internal supplier SKU codes (e.g. 033PAK99, TG-EG-...) from customer-facing variant selectors.
+ * Returns [] if the product has no genuine customer-selectable sizes/colors.
+ */
+export function isInternalSkuLabel(label, sku = '') {
+    const clean = String(label || '').trim();
+    if (!clean) return true;
+    if (sku && clean.toLowerCase() === String(sku).trim().toLowerCase()) return true;
+    if (clean.toUpperCase().startsWith('TG-EG-')) return true;
+    if (/^(قياسي|standard|default|one\s*size)$/i.test(clean)) return true;
+    // Allow standard short sizes (S, M, L, XL, 2XL, 42, 44, 38-40)
+    if (/^([2-6]?X{0,2}[SML]|[0-9]{2}(\s*-\s*[0-9]{2})?)$/i.test(clean)) return false;
+    // Reject internal alphanumeric supplier SKU codes (e.g. 033PAK99)
+    const hasArabic = /[\u0600-\u06FF]/.test(clean);
+    if (!hasArabic && clean.length >= 5 && /^[A-Z0-9\-_]+$/i.test(clean) && /\d/.test(clean) && /[A-Z]/i.test(clean)) {
+        return true;
+    }
+    return false;
+}
+
+export function getDisplayVariants(product) {
+    if (!product || !Array.isArray(product.variants)) return [];
+    const cleaned = product.variants.filter(v => !isInternalSkuLabel(v?.label, v?.sku || product.taager_sku));
+    // If only 1 variant exists and there is no real choice to make, hide the selector unless it's a meaningful size/color
+    if (cleaned.length <= 1) return [];
+    return cleaned;
+}
+
+const BOILERPLATE_REVIEW_SIGNATURES = [
+    'المنتج ممتاز جداً وخامته أعلى من المتوقع، والتوصيل وصلني تاني يوم!',
+    'طلبت عرض القطعتين ووفرت كتير، نفس الصور بالظبط والتغليف شيك جداً.',
+    'تعامل محترم وسرعة في التأكيد، أنصح بالتجربة فعلاً.',
+];
+
+export function getRealReviews(product) {
+    if (!product || !Array.isArray(product.reviews)) return [];
+    return product.reviews.filter(r => r && r.comment && !BOILERPLATE_REVIEW_SIGNATURES.includes(String(r.comment).trim()));
+}
+
+export function getWhatsAppUrl(message = 'أهلاً متجر باندا، محتاج مساعدة بخصوص طلب') {
+    const raw = String(store.storeInfo.whatsapp || '201000000000').replace(/\D+/g, '');
+    return `https://wa.me/${raw}?text=${encodeURIComponent(message)}`;
 }

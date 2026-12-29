@@ -60,29 +60,64 @@
             </template>
             <ProductLandingView v-else-if="store.route.name === 'product'" :slug="store.route.params.slug" />
             <TrackOrderView v-else-if="store.route.name === 'track'" />
+            <InfoPageView v-else-if="store.route.name === 'page'" :page="store.route.params.page" />
             <AdminTaagerView v-else-if="store.route.name === 'admin'" />
         </main>
 
         <!-- Desktop Footer (hidden on Mobile App Shell) -->
         <footer v-if="!isMobileShell" class="site-footer">
-            <div class="container" style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:20px; align-items:center;">
+            <div class="container footer-grid">
                 <div>
                     <img
                         src="/images/brand/panda-3d-ar-light.png"
                         alt="باندا — PANDA"
                         class="footer-logo-3d"
                     />
-                    <p style="font-size:13.5px; color:var(--brand-cream); font-weight:700; margin-top:4px;">
+                    <p style="font-size:14px; color:var(--brand-cream); font-weight:800; margin-top:4px;">
                         على ذوقك، في سلة واحدة. • One cart. Your style.
                     </p>
-                    <p style="font-size:12.5px; opacity:0.72; margin-top:4px;">
-                        متجر باندا الإلكتروني — شحن سريع لجميع محافظات مصر والدفع عند الاستلام مع المعاينة.
+                    <p style="font-size:13px; opacity:0.78; margin-top:6px; max-width:340px; line-height:1.7;">
+                        متجر باندا الإلكتروني — أسعار واضحة بدون مفاجآت، معاينة كاملة قبل الدفع، وشحن سريع لجميع محافظات مصر.
                     </p>
                 </div>
-                <div style="display:flex; gap:18px; font-size:14px;">
-                    <a href="#" @click.prevent="goHome">الرئيسية</a>
-                    <a href="#" @click.prevent="navigate('/track')">تتبع الطلب</a>
+
+                <div>
+                    <h4 class="footer-heading">عن باندا</h4>
+                    <ul class="footer-links">
+                        <li><a href="/" @click.prevent="goHome">الرئيسية</a></li>
+                        <li><a href="/about" @click.prevent="navigate('/about')">من نحن</a></li>
+                        <li><a href="/track" @click.prevent="navigate('/track')">تتبع شحنتك</a></li>
+                        <li><a href="/contact" @click.prevent="navigate('/contact')">تواصل معنا وواتساب</a></li>
+                    </ul>
                 </div>
+
+                <div>
+                    <h4 class="footer-heading">السياسات والضمان</h4>
+                    <ul class="footer-links">
+                        <li><a href="/returns" @click.prevent="navigate('/returns')">سياسة الاستبدال والاسترجاع (14 يوم)</a></li>
+                        <li><a href="/shipping" @click.prevent="navigate('/shipping')">سياسة الشحن والتوصيل</a></li>
+                        <li><a href="/privacy" @click.prevent="navigate('/privacy')">سياسة الخصوصية</a></li>
+                    </ul>
+                </div>
+
+                <div>
+                    <h4 class="footer-heading">خدمة العملاء</h4>
+                    <p style="font-size:13px; opacity:0.8; margin-bottom:12px;">
+                        فريق باندا جاهز للرد على استفساراتك يومياً من 10 ص إلى 10 م.
+                    </p>
+                    <a
+                        :href="getWhatsAppUrl('أهلاً متجر باندا، عندي استفسار')"
+                        target="_blank"
+                        rel="noopener"
+                        class="btn btn-primary btn-sm"
+                    >
+                        💬 تواصل معنا على واتساب
+                    </a>
+                </div>
+            </div>
+            <div class="container footer-bottom">
+                <span>© {{ new Date().getFullYear() }} باندا مصر (Panda Market) — جميع الحقوق محفوظة</span>
+                <span>💵 الدفع عند الاستلام • ✅ معاينة قبل الدفع • 🛡️ ضمان 14 يوم</span>
             </div>
         </footer>
 
@@ -92,15 +127,6 @@
 
         <!-- Cart Drawer -->
         <CartDrawer />
-
-        <!-- Live Egyptian Social Proof Popup (Desktop) -->
-        <div v-if="socialProof && !isMobileShell && store.route.name !== 'admin'" class="social-proof-popup">
-            <div style="font-size:24px;">🛍️</div>
-            <div>
-                <strong>{{ socialProof.name }} من {{ socialProof.city }}</strong>
-                <div style="color:var(--muted);">طلب {{ socialProof.product }} منذ {{ socialProof.mins }} دقائق ✅</div>
-            </div>
-        </div>
 
         <!-- Toast Notifications -->
         <div class="toast-stack">
@@ -112,12 +138,13 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { store, cartCount, navigate, notify, bootstrapShop, formatEGP } from './store';
+import { computed, onMounted } from 'vue';
+import { store, cartCount, navigate, notify, bootstrapShop, formatEGP, getWhatsAppUrl } from './store';
 import StorefrontView from './components/StorefrontView.vue';
 import ProductLandingView from './components/ProductLandingView.vue';
 import CartDrawer from './components/CartDrawer.vue';
 import TrackOrderView from './components/TrackOrderView.vue';
+import InfoPageView from './components/InfoPageView.vue';
 import AdminTaagerView from './components/AdminTaagerView.vue';
 import MobileAppHeader from './components/mobile/MobileAppHeader.vue';
 import MobileBottomNav from './components/mobile/MobileBottomNav.vue';
@@ -125,32 +152,6 @@ import MobileStorefront from './components/mobile/MobileStorefront.vue';
 import MobileQuickOrderSheet from './components/mobile/MobileQuickOrderSheet.vue';
 
 const isMobileShell = computed(() => store.isMobile && store.route.name !== 'admin');
-
-const socialProof = ref(null);
-const sampleBuyers = [
-    { name: 'محمود ع.', city: 'القاهرة' },
-    { name: 'سارة م.', city: 'الإسكندرية' },
-    { name: 'كريم هـ.', city: 'الجيزة' },
-    { name: 'نورهان ط.', city: 'المنصورة' },
-    { name: 'أحمد س.', city: 'طنطا' },
-];
-
-let spTimer = null;
-
-function showNextSocialProof() {
-    if (!store.featuredProducts.length) return;
-    const b = sampleBuyers[Math.floor(Math.random() * sampleBuyers.length)];
-    const p = store.featuredProducts[Math.floor(Math.random() * store.featuredProducts.length)];
-    socialProof.value = {
-        name: b.name,
-        city: b.city,
-        product: p.title.slice(0, 32) + '...',
-        mins: 2 + Math.floor(Math.random() * 14),
-    };
-    setTimeout(() => {
-        socialProof.value = null;
-    }, 5500);
-}
 
 function goHome() {
     store.selectedCategory = '';
@@ -165,8 +166,5 @@ function copyCoupon(code) {
 
 onMounted(() => {
     bootstrapShop();
-    spTimer = setInterval(showNextSocialProof, 18000);
 });
-
-onUnmounted(() => clearInterval(spTimer));
 </script>

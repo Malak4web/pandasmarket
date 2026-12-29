@@ -11,14 +11,17 @@
         </div>
 
         <template v-else-if="product">
-            <!-- Urgency Countdown Strip -->
+            <!-- Trustworthy Panda Guarantee Strip (replaces fake 15-min countdown) -->
             <div class="landing-urgency">
-                <div>🔥 عرض فلاش حصري — وفر حتى {{ savingsPercent }}% لفترة محدودة جداً!</div>
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <span>ينتهي العرض خلال:</span>
-                    <span style="background:var(--brand-orange); color:var(--brand-charcoal); padding:4px 10px; border-radius:8px; font-family:'Rubik', monospace; font-weight:900; font-size:15px;">
-                        {{ formattedTimer }}
-                    </span>
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <img src="/images/brand/panda-3d-avatar.png" alt="باندا" style="width:34px; height:34px; border-radius:50%; border:2px solid var(--brand-orange); object-fit:cover;" />
+                    <span v-if="savingsPercent > 0">🎁 عرض باندا الخاص — خصم {{ savingsPercent }}% لفترة توفر الكمية</span>
+                    <span v-else>🐼 ضمان باندا — معاينة كاملة قبل الدفع وشحن سريع لكل محافظات مصر</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; font-size:13px; color:var(--brand-cream);">
+                    <span>✅ معاينة قبل الدفع</span>
+                    <span>•</span>
+                    <span>🛡️ استبدال 14 يوم</span>
                 </div>
             </div>
 
@@ -60,9 +63,14 @@
                 <!-- Right: Conversion Panel + Direct 1-Step COD Form -->
                 <div class="conversion-panel" id="order-form-box">
                     <div class="live-viewers">
-                        <span>👁️ يشاهد هذا المنتج الآن {{ liveViewers }} شخص</span>
+                        <span v-if="product.stock > 0 && product.stock <= 10" style="color:var(--danger);">
+                            ⚠️ متبقي {{ product.stock }} فقط في المخزن
+                        </span>
+                        <span v-else style="color:var(--success);">
+                            ✅ متوفر وجاهز للشحن الفوري
+                        </span>
                         <span>•</span>
-                        <span>متبقي {{ product.stock }} قطعة فقط</span>
+                        <span>💵 الدفع عند الاستلام</span>
                     </div>
 
                     <h1 style="font-size:25px; font-weight:900; line-height:1.35; margin-bottom:8px;">
@@ -85,12 +93,12 @@
                         </span>
                     </div>
 
-                    <!-- Variant Selector -->
-                    <div v-if="product.variants && product.variants.length">
+                    <!-- Variant Selector (only shown when genuine customer-facing options exist) -->
+                    <div v-if="displayVariants.length">
                         <label style="font-size:13.5px; font-weight:800;">اختر المقاس / اللون:</label>
                         <div class="variant-pills">
                             <button
-                                v-for="(v, i) in product.variants"
+                                v-for="(v, i) in displayVariants"
                                 :key="i"
                                 type="button"
                                 class="variant-pill"
@@ -104,10 +112,10 @@
                         </div>
                     </div>
 
-                    <!-- Quantity Bundle Selector (Tiered Upsell) -->
+                    <!-- Quantity Bundle Selector (Defaults to 1 unit — never surprises customer!) -->
                     <div v-if="bundles.length">
                         <label style="font-size:14px; font-weight:900; color:var(--ink);">
-                            🎁 اختر العرض الأنسب لك (كل ما زودت الكمية وفرت أكتر):
+                            🎁 اختر الكمية المناسبة لك {{ isSetProduct ? '(السعر للعرض بالكامل)' : '' }}:
                         </label>
                         <div class="bundle-list">
                             <div
@@ -119,11 +127,11 @@
                             >
                                 <div>
                                     <div style="font-weight:900; font-size:15px;">
-                                        {{ b.label }}
+                                        {{ formatBundleLabel(b.qty, product.title) }}
                                         <span v-if="b.badge" class="bundle-badge">{{ b.badge }}</span>
                                     </div>
                                     <div style="font-size:12px; color:var(--muted);">
-                                        سعر القطعة: {{ formatEGP(b.unit_price) }}
+                                        {{ isSetProduct ? 'سعر العرض الواحد:' : 'سعر القطعة:' }} {{ formatEGP(b.unit_price) }}
                                         <span v-if="b.savings > 0" style="color:var(--success); font-weight:800;">
                                             — وفرت {{ formatEGP(b.savings) }}
                                         </span>
@@ -215,7 +223,7 @@
                         <!-- Live Price Summary -->
                         <div class="summary-box">
                             <div class="summary-row">
-                                <span>{{ selectedBundle?.label || 'المنتج' }}</span>
+                                <span>{{ formatBundleLabel(selectedBundle?.qty || 1, product.title) }}</span>
                                 <strong>{{ formatEGP(bundleTotal) }}</strong>
                             </div>
                             <div v-if="includeBump && orderBump" class="summary-row" style="color:var(--brand-orange-dark);">
@@ -239,7 +247,10 @@
                         </div>
 
                         <button type="submit" class="btn btn-cta btn-block" :disabled="submitting">
-                            {{ submitting ? 'جاري تأكيد طلبك وإرساله للمخزن...' : `✅ تأكيد الطلب الآن — ${formatEGP(grandTotal)}` }}
+                            {{ submitting
+                                ? 'جاري تأكيد طلبك...'
+                                : `✅ تأكيد الطلب — ${formatEGP(grandTotal)} (${effectiveShipping === 0 ? 'شحن مجاني' : 'شامل الشحن'})`
+                            }}
                         </button>
 
                         <button type="button" class="btn btn-soft btn-block" style="margin-top:10px;" @click="addCurrentToCart">
@@ -286,18 +297,30 @@
                 </div>
             </section>
 
-            <!-- Reviews -->
-            <section v-if="product.reviews && product.reviews.length" class="card">
-                <h2 style="font-size:20px; font-weight:900; margin-bottom:14px;">⭐ آراء عملائنا في مصر</h2>
+            <!-- Real Verified Customer Reviews (boilerplate fake reviews filtered out) -->
+            <section v-if="realReviews.length" class="card">
+                <h2 style="font-size:20px; font-weight:900; margin-bottom:14px;">⭐ تقييمات عملاء باندا الموثّقة</h2>
                 <div class="reviews-grid">
-                    <div v-for="(r, idx) in product.reviews" :key="idx" class="review-card">
-                        <div style="color:var(--brand-orange); margin-bottom:6px;">★★★★★</div>
+                    <div v-for="(r, idx) in realReviews" :key="idx" class="review-card">
+                        <div style="color:var(--brand-orange); margin-bottom:6px;">{{ '★'.repeat(Math.min(5, Math.max(1, Number(r.rating || 5)))) }}</div>
                         <p style="font-size:14px; margin-bottom:10px;">"{{ r.comment }}"</p>
                         <div style="font-size:12.5px; font-weight:800; color:var(--primary-dark);">
-                            {{ r.name }} — {{ r.city }} ✅ عميل موثق
+                            {{ r.name }} <span v-if="r.city">— {{ r.city }}</span> ✅ مشتري موثّق
                         </div>
                     </div>
                 </div>
+            </section>
+            <section v-else class="card" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px; background:var(--brand-cream-light);">
+                <div style="display:flex; align-items:center; gap:12px;">
+                    <img src="/images/brand/panda-3d-avatar.png" alt="باندا" style="width:52px; height:52px; border-radius:50%; border:2px solid var(--brand-orange); object-fit:cover;" />
+                    <div>
+                        <strong style="display:block; font-size:16px;">🛡️ ضمان المعاينة الحقيقي من باندا</strong>
+                        <span style="font-size:13.5px; color:var(--muted);">افتح الطلب وعاين المنتج بنفسك قبل ما تدفع جنيه واحد للمندوب، ومعاك 14 يوم استبدال واسترجاع.</span>
+                    </div>
+                </div>
+                <a :href="getWhatsAppUrl('أهلاً باندا، عندي استفسار بخصوص: ' + product.title)" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
+                    💬 استفسر على واتساب
+                </a>
             </section>
 
             <!-- FAQ Accordion -->
@@ -312,8 +335,10 @@
             <!-- Sticky Mobile Bottom CTA -->
             <div class="sticky-mobile-cta">
                 <div>
-                    <div style="font-size:11px; color:var(--muted);">السعر الآن</div>
-                    <strong style="font-size:18px; color:var(--primary-dark);">{{ formatEGP(grandTotal) }}</strong>
+                    <div style="font-size:11px; color:var(--muted);">
+                        {{ formatEGP(bundleTotal) }} {{ effectiveShipping === 0 ? '+ شحن مجاني' : `+ ${formatEGP(effectiveShipping)} شحن` }}
+                    </div>
+                    <strong style="font-size:17px; color:var(--primary-dark);">الإجمالي: {{ formatEGP(grandTotal) }}</strong>
                 </div>
                 <button class="btn btn-cta" style="padding:11px 22px; font-size:15px;" @click="scrollToForm">
                     اطلب الآن ⚡
@@ -358,11 +383,15 @@
                     </button>
                 </template>
 
-                <!-- Step 2: Final Receipt -->
+                <!-- Step 2: Final Receipt with Panda Mascot -->
                 <template v-else>
                     <div style="text-align:center;">
-                        <div style="font-size:46px; margin-bottom:8px;">🎉</div>
-                        <h2 style="font-size:24px; font-weight:900; color:var(--success);">تم استلام طلبك بنجاح!</h2>
+                        <img
+                            src="/images/brand/panda-3d-avatar.png"
+                            alt="باندا يجهز طلبك"
+                            style="width:88px; height:88px; border-radius:50%; margin:0 auto 10px; border:3px solid var(--brand-orange); box-shadow:var(--shadow-md); object-fit:cover;"
+                        />
+                        <h2 style="font-size:23px; font-weight:900; color:var(--success);">باندا استلم طلبك بنجاح! 🎉</h2>
                         <p style="color:var(--muted); margin:6px 0 16px;">
                             رقم الطلب: <strong style="color:var(--ink);">{{ createdOrder.order_number }}</strong>
                         </p>
@@ -378,9 +407,9 @@
                             <strong>{{ createdOrder.governorate_name }}</strong>
                         </div>
                         <div class="summary-row">
-                            <span>حالة الربط مع Taager</span>
-                            <strong :style="{ color: createdOrder.taager_sync_status === 'synced' ? 'var(--success)' : '#b45309' }">
-                                {{ createdOrder.taager_sync_status === 'synced' ? 'تم الإرسال لتاجر ✅' : 'محفوظ وجاهز للمراجعة' }}
+                            <span>حالة تجهيز الطلب</span>
+                            <strong style="color:var(--success);">
+                                تم تسجيل الطلب وجاري التجهيز للشحن ✅
                             </strong>
                         </div>
                         <div class="summary-row summary-total">
@@ -390,7 +419,7 @@
                     </div>
 
                     <div style="display:flex; gap:10px;">
-                        <button class="btn btn-primary btn-block" @click="goTrackOrder">📦 تتبع طلبك</button>
+                        <button class="btn btn-primary btn-block" @click="goTrackOrder">📦 تتبع شحنتك مع باندا</button>
                         <button class="btn btn-soft btn-block" @click="closeConfirmation">متابعة التسوق</button>
                     </div>
                 </template>
@@ -400,8 +429,11 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { store, navigate, notify, addToCart, apiRequest, formatEGP } from '../store';
+import { ref, computed, watch, onMounted } from 'vue';
+import {
+    store, navigate, notify, addToCart, apiRequest, formatEGP,
+    isSetOrBundleTitle, formatBundleLabel, getDisplayVariants, getRealReviews, getWhatsAppUrl,
+} from '../store';
 
 const props = defineProps({ slug: { type: String, required: true } });
 
@@ -411,7 +443,7 @@ const orderBump = ref(null);
 const crossSells = ref([]);
 const activeImage = ref('');
 const selectedVariant = ref('');
-const selectedBundleQty = ref(2); // Default to most popular bundle!
+const selectedBundleQty = ref(1); // Always default to 1 unit (matches homepage price!)
 const includeBump = ref(false);
 
 const form = ref({
@@ -432,16 +464,9 @@ const upsellOffer = ref(null);
 const upsellDone = ref(false);
 const acceptingUpsell = ref(false);
 
-// Urgency timer & live viewers
-const secondsLeft = ref(14 * 60 + 47);
-const liveViewers = ref(19 + Math.floor(Math.random() * 18));
-let timerInterval = null;
-
-const formattedTimer = computed(() => {
-    const m = String(Math.floor(secondsLeft.value / 60)).padStart(2, '0');
-    const s = String(secondsLeft.value % 60).padStart(2, '0');
-    return `00:${m}:${s}`;
-});
+const isSetProduct = computed(() => isSetOrBundleTitle(product.value?.title || ''));
+const displayVariants = computed(() => getDisplayVariants(product.value));
+const realReviews = computed(() => getRealReviews(product.value));
 
 const gallery = computed(() => {
     if (!product.value) return [];
@@ -501,9 +526,10 @@ async function loadProduct() {
         orderBump.value = res.order_bump;
         crossSells.value = res.cross_sells || [];
         activeImage.value = res.product.primary_image;
-        const firstInStock = (res.product.variants || []).find(v => v.in_stock !== false);
-        selectedVariant.value = firstInStock?.label || res.product.variants?.[0]?.label || '';
-        selectedBundleQty.value = res.product.bundle_offers?.length >= 2 ? 2 : 1;
+        const cleanVars = getDisplayVariants(res.product);
+        const firstInStock = cleanVars.find(v => v.in_stock !== false);
+        selectedVariant.value = firstInStock?.label || cleanVars[0]?.label || '';
+        selectedBundleQty.value = 1;
         if (!form.value.governorate_id && store.governorates.length) {
             form.value.governorate_id = store.governorates[0].id;
         }
@@ -622,10 +648,5 @@ watch(() => store.governorates, (govs) => {
 
 onMounted(() => {
     loadProduct();
-    timerInterval = setInterval(() => {
-        if (secondsLeft.value > 0) secondsLeft.value--;
-    }, 1000);
 });
-
-onUnmounted(() => clearInterval(timerInterval));
 </script>

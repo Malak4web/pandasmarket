@@ -1,10 +1,19 @@
 <template>
     <div class="container" style="max-width:860px; padding:28px 18px 60px;">
         <div class="card">
-            <h1 style="font-size:24px; font-weight:900; margin-bottom:6px;">📦 تتبع طلبك لحظة بلحظة</h1>
-            <p style="font-size:14px; color:var(--muted); margin-bottom:18px;">
-                اكتب رقم الطلب (مثل PN-...) أو رقم الموبايل المصري اللي طلبت بيه لمعرفة حالة الشحنة المربوطة مباشرة مع Taager.
-            </p>
+            <div style="display:flex; align-items:center; gap:14px; margin-bottom:14px;">
+                <img
+                    src="/images/brand/panda-3d-avatar.png"
+                    alt="تتبع شحنتك مع باندا"
+                    style="width:68px; height:68px; border-radius:50%; border:3px solid var(--brand-orange); object-fit:cover; flex-shrink:0;"
+                />
+                <div>
+                    <h1 style="font-size:23px; font-weight:900; margin-bottom:4px;">📦 تتبع شحنتك مع باندا لحظة بلحظة</h1>
+                    <p style="font-size:14px; color:var(--muted);">
+                        اكتب رقم الطلب (مثل PN-...) أو رقم الموبايل المصري اللي طلبت بيه لمعرفة حالة الشحنة فوراً.
+                    </p>
+                </div>
+            </div>
 
             <form @submit.prevent="searchOrder" style="display:flex; gap:10px;">
                 <input
@@ -33,9 +42,6 @@
                 </div>
                 <div style="text-align:left;">
                     <span class="status-pill pill-info">{{ statusLabel(o.status) }}</span>
-                    <div v-if="o.taager_order_id" style="font-size:12px; color:var(--primary-dark); font-weight:800; margin-top:4px;">
-                        كود تاجر: {{ o.taager_order_id }}
-                    </div>
                 </div>
             </div>
 
@@ -78,9 +84,15 @@
                 </table>
             </div>
 
-            <div style="display:flex; justify-content:space-between; margin-top:14px; font-size:16px; font-weight:900;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:14px; font-size:16px; font-weight:900;">
                 <span>الشحن: {{ o.shipping_fee > 0 ? formatEGP(o.shipping_fee) : 'مجاني 🎉' }}</span>
                 <span style="color:var(--primary-dark);">الإجمالي عند الاستلام: {{ formatEGP(o.total) }}</span>
+            </div>
+            <div style="margin-top:14px; padding-top:12px; border-top:1px dashed var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+                <span style="font-size:13px; color:var(--muted);">محتاج مساعدة بخصوص الشحنة؟ فريق باندا معاك فوراً.</span>
+                <a :href="getWhatsAppUrl('أهلاً باندا، بستفسر عن الطلب رقم: ' + o.order_number)" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
+                    💬 تواصل معنا على واتساب
+                </a>
             </div>
         </div>
     </div>
@@ -88,7 +100,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue';
-import { apiRequest, formatEGP } from '../store';
+import { apiRequest, formatEGP, getWhatsAppUrl } from '../store';
 
 const query = ref('');
 const orders = ref([]);

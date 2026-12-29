@@ -21,11 +21,21 @@
                 </div>
             </div>
 
-            <!-- Empty State -->
-            <div v-if="store.cart.length === 0" style="text-align:center; padding:44px 10px; color:var(--muted);">
-                <img src="/images/brand/panda-3d-mark.png" alt="باندا" style="width:96px; margin:0 auto 14px;" />
-                <p style="font-weight:800; margin-bottom:12px; color:var(--ink);">السلة فاضية حالياً</p>
-                <button class="btn btn-primary" @click="store.cartOpen = false">تصفح المنتجات</button>
+            <!-- Empty State with Panda Mascot -->
+            <div v-if="store.cart.length === 0" style="text-align:center; padding:36px 14px; color:var(--muted);">
+                <img
+                    src="/images/brand/panda-3d-avatar.png"
+                    alt="سلة باندا فاضية"
+                    style="width:108px; height:108px; border-radius:50%; margin:0 auto 14px; border:3px solid var(--brand-orange); box-shadow:var(--shadow-md); object-fit:cover;"
+                />
+                <p style="font-size:18px; font-weight:900; margin-bottom:6px; color:var(--ink);">سلة باندا مستنية اختياراتك! 🐼</p>
+                <p style="font-size:13.5px; margin-bottom:18px; line-height:1.6;">
+                    تصفح عروض باندا الخاصة واختيارات الأسبوع — الدفع عند الاستلام بعد المعاينة الكاملة.
+                </p>
+                <div style="display:flex; flex-direction:column; gap:8px; max-width:260px; margin:0 auto;">
+                    <button class="btn btn-primary btn-block" @click="store.cartOpen = false">🎁 استكشف عروض باندا</button>
+                    <button class="btn btn-soft btn-block" @click="store.cartOpen = false; navigate('/track')">📦 تتبع طلب سابق</button>
+                </div>
             </div>
 
             <template v-else>

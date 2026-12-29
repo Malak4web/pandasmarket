@@ -25,12 +25,12 @@
                 <button type="button" class="m-sheet-close" @click="closeSheet">✕</button>
             </div>
 
-            <!-- Variant Pills -->
-            <div v-if="product.variants && product.variants.length" style="margin-bottom:12px;">
+            <!-- Variant Pills (only shown when genuine customer-facing options exist) -->
+            <div v-if="displayVariants.length" style="margin-bottom:12px;">
                 <div class="m-mini-label">اختر المقاس / اللون:</div>
                 <div class="variant-pills" style="margin:6px 0 0;">
                     <button
-                        v-for="(v, i) in product.variants"
+                        v-for="(v, i) in displayVariants"
                         :key="i"
                         type="button"
                         class="variant-pill"
@@ -46,7 +46,7 @@
 
             <!-- Tiered Bundle Selector -->
             <div style="margin-bottom:12px;">
-                <div class="m-mini-label">🎁 اختر العرض (كل ما زودت وفرت أكتر):</div>
+                <div class="m-mini-label">🎁 اختر الكمية {{ isSetProduct ? '(السعر للعرض بالكامل)' : '' }}:</div>
                 <div class="m-bundle-pills">
                     <button
                         v-for="b in bundles"
@@ -93,7 +93,10 @@
                 </div>
 
                 <button type="submit" class="btn btn-cta btn-block" :disabled="submitting">
-                    {{ submitting ? 'جاري تأكيد طلبك...' : `✅ تأكيد الطلب الآن — ${formatEGP(grandTotal)}` }}
+                    {{ submitting
+                        ? 'جاري تأكيد طلبك...'
+                        : `✅ تأكيد الطلب — ${formatEGP(grandTotal)} (${shippingFee === 0 ? 'شحن مجاني' : 'شامل الشحن'})`
+                    }}
                 </button>
                 <div class="m-quick-trust">
                     💵 الدفع كاش للمندوب بعد المعاينة الكاملة • 🛡️ ضمان 14 يوم
@@ -105,9 +108,11 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue';
-import { store, navigate, notify, apiRequest, formatEGP } from '../../store';
+import { store, navigate, notify, apiRequest, formatEGP, isSetOrBundleTitle, formatBundleLabel, getDisplayVariants } from '../../store';
 
 const product = computed(() => store.quickOrderProduct);
+const isSetProduct = computed(() => isSetOrBundleTitle(product.value?.title || ''));
+const displayVariants = computed(() => getDisplayVariants(product.value));
 const selectedVariant = ref('');
 const selectedQty = ref(1);
 const submitting = ref(false);
@@ -125,17 +130,17 @@ const bundles = computed(() => {
     if (Array.isArray(p.bundle_offers) && p.bundle_offers.length) {
         return p.bundle_offers.map(b => ({
             qty: b.qty,
-            label: b.qty === 1 ? 'قطعة' : (b.qty === 2 ? 'قطعتين (-12%)' : '3 قطع (-20%)'),
-            tag: b.qty === 2 ? 'الأكثر طلباً' : (b.qty === 3 ? 'شحن مجاني' : ''),
+            label: formatBundleLabel(b.qty, p.title, true),
+            tag: b.qty === 2 ? 'الأكثر توفيراً' : (b.qty === 3 ? 'شحن مجاني' : ''),
             total: Number(b.total_price),
             freeShipping: Boolean(b.free_shipping),
         }));
     }
     const price = Number(p.selling_price || 0);
     return [
-        { qty: 1, label: 'قطعة', tag: '', total: price, freeShipping: false },
-        { qty: 2, label: 'قطعتين (-12%)', tag: 'الأكثر طلباً', total: Math.ceil((price * 2 * 0.88) / 5) * 5, freeShipping: false },
-        { qty: 3, label: '3 قطع (-20%)', tag: 'شحن مجاني', total: Math.ceil((price * 3 * 0.80) / 5) * 5, freeShipping: true },
+        { qty: 1, label: formatBundleLabel(1, p.title, true), tag: '', total: price, freeShipping: false },
+        { qty: 2, label: formatBundleLabel(2, p.title, true), tag: 'الأكثر توفيراً', total: Math.ceil((price * 2 * 0.88) / 5) * 5, freeShipping: false },
+        { qty: 3, label: formatBundleLabel(3, p.title, true), tag: 'شحن مجاني', total: Math.ceil((price * 3 * 0.80) / 5) * 5, freeShipping: true },
     ];
 });
 
@@ -153,8 +158,9 @@ const grandTotal = computed(() => (activeBundle.value?.total || 0) + shippingFee
 
 watch(product, (p) => {
     if (p) {
-        const firstInStock = (p.variants || []).find(v => v.in_stock !== false);
-        selectedVariant.value = firstInStock?.label || p.variants?.[0]?.label || '';
+        const cleanVars = getDisplayVariants(p);
+        const firstInStock = cleanVars.find(v => v.in_stock !== false);
+        selectedVariant.value = firstInStock?.label || cleanVars[0]?.label || '';
         selectedQty.value = 1;
         if (!form.value.governorate_id && store.governorates.length) {
             form.value.governorate_id = store.governorates[0].id;

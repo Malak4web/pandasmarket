@@ -745,7 +745,8 @@ class TaagerService
             $anyOrderable = false;
             $variantsList = [];
             foreach ($variantsRaw as $v) {
-                $attrLabel = collect((array) ($v['attributes'] ?? []))->pluck('value')->filter()->implode(' / ');
+                $attrLabel = trim(collect((array) ($v['attributes'] ?? []))->pluck('value')->filter()->implode(' / '));
+                $vSku = (string) ($v['sku'] ?? $product->taager_sku);
                 $vOrderable = (bool) ($v['merchantInfo']['orderable'] ?? true);
                 $vRem = $v['merchantInfo']['remainingQuantity'] ?? null;
                 if (is_numeric($vRem) && (int) $vRem <= 0) {
@@ -754,12 +755,14 @@ class TaagerService
                 if ($vOrderable) {
                     $anyOrderable = true;
                 }
-                $variantsList[] = [
-                    'label' => $attrLabel ?: (string) ($v['sku'] ?? 'قياسي'),
-                    'sku' => (string) ($v['sku'] ?? $product->taager_sku),
-                    'legacy_id' => (string) ($v['variantLegacyId'] ?? $data['productLegacyId'] ?? ''),
-                    'in_stock' => $vOrderable,
-                ];
+                if ($attrLabel !== '' && !$this->isInternalSkuLabel($attrLabel, $vSku)) {
+                    $variantsList[] = [
+                        'label' => $attrLabel,
+                        'sku' => $vSku,
+                        'legacy_id' => (string) ($v['variantLegacyId'] ?? $data['productLegacyId'] ?? ''),
+                        'in_stock' => $vOrderable,
+                    ];
+                }
             }
 
             $realSku = trim((string) ($primary['sku'] ?? ''));
@@ -783,12 +786,12 @@ class TaagerService
                 'features' => $this->buildLandingFeatures($product->title, $fullDesc),
                 'primary_image' => $images[0] ?? $product->primary_image,
                 'gallery' => count($images) ? $images : $product->gallery,
-                'variants' => count($variantsList) ? $variantsList : $product->variants,
+                'variants' => $variantsList,
                 'taager_wholesale_price' => $liveWholesale > 0 ? $liveWholesale : $product->taager_wholesale_price,
                 'selling_price' => $liveSelling > 0 ? $liveSelling : $product->selling_price,
                 'compare_at_price' => $liveCompareAt > 0 ? $liveCompareAt : $product->compare_at_price,
                 'profit' => max(0, $liveSelling - $liveWholesale),
-                'bundle_offers' => $this->buildBundles($liveSelling, $fin['tieredPricing'] ?? null, $liveWholesale),
+                'bundle_offers' => $this->buildBundles($liveSelling, $fin['tieredPricing'] ?? null, $liveWholesale, $product->title),
                 'stock' => $isAvailable ? $finalStock : 0,
                 'is_active' => $isAvailable,
                 'confirmation_rate' => is_numeric($confRate) ? min(100, (int) round((float) $confRate)) : $product->confirmation_rate,
@@ -998,7 +1001,7 @@ class TaagerService
         $compareAt = ceil(($sellingPrice * 1.25) / 5) * 5;
 
         // Use Taager's official tieredPricing when available, otherwise auto-build 1/2/3 bundles respecting Taager min price floor
-        $bundles = $this->buildBundles($sellingPrice, $fin['tieredPricing'] ?? null, $wholesale);
+        $bundles = $this->buildBundles($sellingPrice, $fin['tieredPricing'] ?? null, $wholesale, $title);
 
         $thumbnail = !empty($primary['thumbnail'])
             ? $this->normalizeImageUrl((string) $primary['thumbnail'])
@@ -1007,15 +1010,15 @@ class TaagerService
         $variantsList = [];
         $anyOrderable = false;
         foreach ($variantsRaw as $v) {
-            $attrLabel = collect((array) ($v['attributes'] ?? []))->pluck('value')->filter()->implode(' / ');
+            $attrLabel = trim(collect((array) ($v['attributes'] ?? []))->pluck('value')->filter()->implode(' / '));
             $vSku = (string) ($v['sku'] ?? $sku);
             $vInStock = $this->isVariantAvailable($v);
             if ($vInStock) {
                 $anyOrderable = true;
             }
-            if ($attrLabel !== '' || count($variantsRaw) > 1) {
+            if ($attrLabel !== '' && !$this->isInternalSkuLabel($attrLabel, $vSku)) {
                 $variantsList[] = [
-                    'label' => $attrLabel ?: $vSku,
+                    'label' => $attrLabel,
                     'sku' => $vSku,
                     'legacy_id' => (string) ($v['variantLegacyId'] ?? $v['productLegacyId'] ?? ''),
                     'in_stock' => $vInStock,
@@ -1515,7 +1518,30 @@ class TaagerService
         ];
     }
 
-    protected function buildBundles(float $price, mixed $tieredPricing = null, float $wholesale = 0): array
+    protected function isInternalSkuLabel(string $label, ?string $sku = null): bool
+    {
+        $clean = trim($label);
+        if ($clean === '') {
+            return true;
+        }
+        if ($sku && strcasecmp($clean, trim($sku)) === 0) {
+            return true;
+        }
+        if (str_starts_with(strtoupper($clean), 'TG-EG-')) {
+            return true;
+        }
+        // Allow standard short clothing/shoe sizes like S, M, L, XL, 2XL, 3XL, 42, 44
+        if (preg_match('/^([2-6]?X{0,2}[SML]|[0-9]{2}(\s*-\s*[0-9]{2})?)$/i', $clean)) {
+            return false;
+        }
+        // Reject internal alphanumeric supplier SKU codes (e.g., 033PAK99, SKU-1234, AB12CD34)
+        if (!preg_match('/\p{Arabic}/u', $clean) && strlen($clean) >= 5 && preg_match('/^[A-Z0-9\-_]+$/i', $clean) && preg_match('/\d/', $clean) && preg_match('/[A-Z]/i', $clean)) {
+            return true;
+        }
+        return false;
+    }
+
+    protected function buildBundles(float $price, mixed $tieredPricing = null, float $wholesale = 0, string $title = ''): array
     {
         $minSafeUnit = $wholesale > 0 ? (ceil(max($wholesale + 35, $wholesale * 1.15) / 5) * 5) : 0;
         $twoUnit = max($minSafeUnit, ceil(($price * 0.88) / 5) * 5);
@@ -1536,11 +1562,12 @@ class TaagerService
 
         $twoTotal = $twoUnit * 2;
         $threeTotal = $threeUnit * 3;
+        $isSet = (bool) preg_match('/(عرض|طقم|مجموعة|باكدج|باك|ثلاث|ثلاثة|قطعتين|قطع|عدد\s*[2-9]|[2-9]\s*قطع)/u', $title);
 
         return [
             [
                 'qty' => 1,
-                'label' => 'قطعة واحدة',
+                'label' => $isSet ? 'عرض واحد (نفس العرض المعلن)' : 'قطعة واحدة',
                 'badge' => null,
                 'unit_price' => $price,
                 'total_price' => $price,
@@ -1549,8 +1576,8 @@ class TaagerService
             ],
             [
                 'qty' => 2,
-                'label' => 'قطعتين (وفر 12%)',
-                'badge' => 'الأكثر طلباً 🔥',
+                'label' => $isSet ? 'عرضين (×2) — وفر 12%' : 'قطعتين (وفر 12%)',
+                'badge' => 'الأكثر توفيراً',
                 'unit_price' => round($twoTotal / 2, 2),
                 'total_price' => $twoTotal,
                 'savings' => max(0, ($price * 2) - $twoTotal),
@@ -1558,7 +1585,7 @@ class TaagerService
             ],
             [
                 'qty' => 3,
-                'label' => '3 قطع (وفر 20% + شحن مجاني)',
+                'label' => $isSet ? '3 عروض (×3) — وفر 20% + شحن مجاني' : '3 قطع (وفر 20% + شحن مجاني)',
                 'badge' => 'أفضل قيمة 🎁',
                 'unit_price' => round($threeTotal / 3, 2),
                 'total_price' => $threeTotal,
@@ -1594,11 +1621,7 @@ class TaagerService
 
     protected function defaultReviews(string $title): array
     {
-        return [
-            ['name' => 'أحمد محمود', 'city' => 'القاهرة', 'rating' => 5, 'comment' => 'المنتج ممتاز جداً وخامته أعلى من المتوقع، والتوصيل وصلني تاني يوم!'],
-            ['name' => 'سارة إبراهيم', 'city' => 'الإسكندرية', 'rating' => 5, 'comment' => 'طلبت عرض القطعتين ووفرت كتير، نفس الصور بالظبط والتغليف شيك جداً.'],
-            ['name' => 'كريم طارق', 'city' => 'الجيزة', 'rating' => 5, 'comment' => 'تعامل محترم وسرعة في التأكيد، أنصح بالتجربة فعلاً.'],
-        ];
+        return [];
     }
 
     protected function wireMissingCrossSells(): void

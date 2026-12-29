@@ -1,6 +1,15 @@
 <template>
     <div class="m-app-feed">
-        <!-- 1. Instagram-Style 3D Category Stories Strip -->
+        <!-- 1. Panda Welcome Card (Mobile Mascot Greeting) -->
+        <section class="m-panda-welcome">
+            <img src="/images/brand/panda-3d-avatar.png" alt="باندا" />
+            <div>
+                <strong>🐼 أهلاً بك في باندا مصر</strong>
+                <span>أسعار واضحة + معاينة كاملة قبل الدفع</span>
+            </div>
+        </section>
+
+        <!-- 2. Instagram-Style 3D Category Stories Strip -->
         <section class="m-stories-strip" aria-label="الأقسام السريعة">
             <button
                 type="button"
@@ -76,31 +85,28 @@
             </button>
         </section>
 
-        <!-- 4. Live Flash Deals Swipeable Row (Charcoal App Module) -->
-        <section v-if="flashDeals.length" id="m-flash-anchor" class="m-flash-module">
+        <!-- 4. Panda's Special Offers Swipeable Row (Honest discounts, no fake countdown/55% sold) -->
+        <section v-if="specialOffers.length" id="m-flash-anchor" class="m-flash-module">
             <div class="m-flash-head">
-                <div>
-                    <div class="m-flash-kicker">⚡ FLASH DEALS</div>
-                    <h3>عروض الفلاش اليومية</h3>
-                </div>
-                <div class="m-flash-timer">
-                    <span>{{ flashClock.h }}</span>:<span>{{ flashClock.m }}</span>:<span>{{ flashClock.s }}</span>
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <img src="/images/brand/panda-3d-avatar.png" alt="باندا" style="width:38px; height:38px; border-radius:50%; border:2px solid var(--brand-orange); object-fit:cover;" />
+                    <div>
+                        <div class="m-flash-kicker">🎁 عروض باندا الخاصة</div>
+                        <h3>أقوى الخصومات المتاحة الآن</h3>
+                    </div>
                 </div>
             </div>
 
             <div class="m-flash-rail">
-                <article v-for="p in flashDeals" :key="p.id" class="m-flash-card">
+                <article v-for="p in specialOffers" :key="p.id" class="m-flash-card">
                     <div class="m-flash-media" @click="navigate('/p/' + p.slug)">
                         <img :src="p.primary_image" :alt="p.title" loading="lazy" />
                         <span v-if="discountPct(p) > 0" class="m-disc-pill">-{{ discountPct(p) }}%</span>
                     </div>
                     <div class="m-flash-body">
                         <div class="m-card-title" @click="navigate('/p/' + p.slug)">{{ p.title }}</div>
-                        <div class="m-urgency-bar-wrap">
-                            <div class="m-urgency-bar">
-                                <div class="m-urgency-fill" :style="{ width: stockPct(p) + '%' }"></div>
-                            </div>
-                            <span>متبقي {{ p.stock || 12 }} قطعة</span>
+                        <div style="font-size:11px; font-weight:700;" :style="{ color: (p.stock > 0 && p.stock <= 10) ? 'var(--danger)' : 'var(--success)' }">
+                            {{ (p.stock > 0 && p.stock <= 10) ? `⚠️ متبقي ${p.stock} فقط` : '✅ متوفر للشحن' }}
                         </div>
                         <div class="m-price-line">
                             <strong>{{ formatEGP(p.selling_price) }}</strong>
@@ -108,6 +114,37 @@
                         </div>
                         <button type="button" class="btn btn-primary btn-sm btn-block" @click="openQuickOrder(p)">
                             اطلب سريع ⚡
+                        </button>
+                    </div>
+                </article>
+            </div>
+        </section>
+
+        <!-- 4B. Panda's Weekly Picks (Mobile) -->
+        <section v-if="weeklyPicks.length" class="m-catalog-section" style="margin-bottom:4px;">
+            <div class="m-catalog-head">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <img src="/images/brand/panda-3d-mark.png" alt="باندا" style="width:32px; height:32px; object-fit:contain;" />
+                    <div>
+                        <h3>⭐ اختيارات باندا الأسبوعية</h3>
+                        <span>منتجات مختارة بأفضل قيمة مقابل سعر</span>
+                    </div>
+                </div>
+            </div>
+            <div class="m-flash-rail" style="padding:0 0 4px;">
+                <article v-for="p in weeklyPicks" :key="p.id" class="m-flash-card" style="border:1px solid var(--border);">
+                    <div class="m-flash-media" @click="navigate('/p/' + p.slug)">
+                        <img :src="p.primary_image" :alt="p.title" loading="lazy" />
+                        <span v-if="discountPct(p) > 0" class="m-disc-pill">-{{ discountPct(p) }}%</span>
+                    </div>
+                    <div class="m-flash-body">
+                        <div class="m-card-title" @click="navigate('/p/' + p.slug)">{{ p.title }}</div>
+                        <div class="m-price-line">
+                            <strong>{{ formatEGP(p.selling_price) }}</strong>
+                            <span v-if="p.compare_at_price > p.selling_price">{{ formatEGP(p.compare_at_price) }}</span>
+                        </div>
+                        <button type="button" class="btn btn-primary btn-sm btn-block" @click="openQuickOrder(p)">
+                            اطلب الآن
                         </button>
                     </div>
                 </article>
@@ -192,8 +229,8 @@
 
                     <div class="m-product-body">
                         <div class="m-meta-row">
-                            <span class="m-rating">★ 4.9</span>
-                            <span v-if="p.stock <= 25" class="m-low-stock">متبقي {{ p.stock }}</span>
+                            <span class="m-rating" style="color:var(--muted); font-family:inherit; font-weight:700;">{{ p.category?.name || 'باندا' }}</span>
+                            <span v-if="p.stock > 0 && p.stock <= 10" class="m-low-stock">متبقي {{ p.stock }}</span>
                         </div>
                         <h4 class="m-card-title" @click="navigate('/p/' + p.slug)">{{ p.title }}</h4>
 
@@ -221,17 +258,25 @@
             </div>
         </section>
 
-        <!-- Compact Mobile Brand Footer -->
+        <!-- Compact Mobile Brand Footer with Trust Links -->
         <footer class="m-app-footer">
             <img src="/images/brand/panda-3d-ar-light.png" alt="باندا" />
             <p>على ذوقك، في سلة واحدة • شحن سريع لجميع محافظات مصر</p>
+            <div class="m-footer-links">
+                <a href="/about" @click.prevent="navigate('/about')">من نحن</a>
+                <a href="/contact" @click.prevent="navigate('/contact')">تواصل معنا وواتساب</a>
+                <a href="/returns" @click.prevent="navigate('/returns')">الاستبدال والاسترجاع</a>
+                <a href="/shipping" @click.prevent="navigate('/shipping')">سياسة الشحن</a>
+                <a href="/privacy" @click.prevent="navigate('/privacy')">الخصوصية</a>
+                <a href="/track" @click.prevent="navigate('/track')">تتبع الطلب</a>
+            </div>
         </footer>
     </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { store, navigate, notify, addToCart, toggleWishlist, apiRequest, formatEGP } from '../../store';
+import { ref, computed, watch, onMounted } from 'vue';
+import { store, navigate, notify, addToCart, toggleWishlist, apiRequest, formatEGP, getDisplayVariants } from '../../store';
 
 const products = ref([]);
 const loading = ref(false);
@@ -299,18 +344,16 @@ const heroSlides = [
     },
 ];
 
-// Flash Countdown
-const flashSeconds = ref(3 * 3600 + 42 * 60 + 18);
-let flashTimer = null;
-const flashClock = computed(() => ({
-    h: String(Math.floor(flashSeconds.value / 3600)).padStart(2, '0'),
-    m: String(Math.floor((flashSeconds.value % 3600) / 60)).padStart(2, '0'),
-    s: String(flashSeconds.value % 60).padStart(2, '0'),
-}));
-
-const flashDeals = computed(() => {
+const specialOffers = computed(() => {
     const pool = store.featuredProducts.length ? store.featuredProducts : products.value;
     return [...pool].sort((a, b) => discountPct(b) - discountPct(a)).slice(0, 6);
+});
+
+const weeklyPicks = computed(() => {
+    const pool = store.featuredProducts.length ? store.featuredProducts : products.value;
+    const offerIds = new Set(specialOffers.value.map(p => p.id));
+    const rest = pool.filter(p => !offerIds.has(p.id));
+    return (rest.length >= 4 ? rest : pool).slice(0, 6);
 });
 
 const activeTitle = computed(() => {
@@ -325,11 +368,6 @@ const activeTitle = computed(() => {
 function discountPct(p) {
     if (!p.compare_at_price || p.compare_at_price <= p.selling_price) return 0;
     return Math.round(((p.compare_at_price - p.selling_price) / p.compare_at_price) * 100);
-}
-
-function stockPct(p) {
-    const s = Number(p.stock || 15);
-    return Math.min(94, Math.max(58, 100 - s * 2));
 }
 
 function onCarouselScroll() {
@@ -374,7 +412,8 @@ function openQuickOrder(p) {
 }
 
 function quickAdd(p) {
-    const firstVariant = Array.isArray(p.variants) && p.variants.length ? p.variants[0].label : null;
+    const cleanVars = getDisplayVariants(p);
+    const firstVariant = cleanVars.length ? cleanVars[0].label : null;
     addToCart(p, 1, firstVariant);
 }
 
@@ -423,10 +462,5 @@ watch(() => [store.selectedCategory, store.searchQuery], () => {
 
 onMounted(() => {
     fetchProducts(false);
-    flashTimer = setInterval(() => {
-        if (flashSeconds.value > 0) flashSeconds.value--;
-    }, 1000);
 });
-
-onUnmounted(() => clearInterval(flashTimer));
 </script>
