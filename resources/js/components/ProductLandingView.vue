@@ -3,7 +3,12 @@
         <!-- Breadcrumb -->
         <div style="display:flex; align-items:center; gap:8px; margin-top:16px; font-size:13px; color:var(--muted);">
             <button class="btn btn-soft btn-sm" @click="navigate('/')">← العودة للمتجر</button>
-            <span v-if="product?.category">/ {{ product.category.icon }} {{ product.category.name }}</span>
+            <a
+                v-if="product?.category"
+                :href="'/category/' + product.category.slug"
+                style="color:inherit; text-decoration:none;"
+                @click.prevent="navigate('/category/' + product.category.slug)"
+            >/ {{ product.category.icon }} {{ product.category.name }}</a>
         </div>
 
         <div v-if="loading" class="card" style="text-align:center; padding:60px; margin-top:18px;">
@@ -432,7 +437,7 @@
 import { ref, computed, watch, onMounted } from 'vue';
 import {
     store, navigate, notify, addToCart, apiRequest, formatEGP,
-    isSetOrBundleTitle, formatBundleLabel, getDisplayVariants, getRealReviews,
+    isSetOrBundleTitle, formatBundleLabel, getDisplayVariants, getRealReviews, updatePageMeta,
 } from '../store';
 
 const props = defineProps({ slug: { type: String, required: true } });
@@ -546,6 +551,11 @@ async function loadProduct() {
             window.history.replaceState({}, '', '/p/' + encodeURIComponent(res.product.slug));
             notify('تم توجيهك لأقرب عرض متاح حالياً ✨', 'info');
         }
+        updatePageMeta({
+            title: `${res.product.title} بسعر ${Math.round(Number(res.product.selling_price || 0))} ج.م | باندا مصر`,
+            description: res.product.short_pitch || res.product.description || res.product.title,
+            path: '/p/' + encodeURIComponent(res.product.slug),
+        });
         orderBump.value = res.order_bump;
         crossSells.value = res.cross_sells || [];
         activeImage.value = res.product.primary_image;

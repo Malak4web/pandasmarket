@@ -17,7 +17,14 @@ function loadWishlist() {
 }
 
 const mobileMql = typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)') : null;
-const INFO_PAGES = ['about', 'contact', 'returns', 'shipping', 'privacy'];
+const INFO_PAGES = ['about', 'contact', 'returns', 'shipping', 'privacy', 'faq'];
+
+function initialSearchQuery() {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('q') || '';
+}
+
+const initialRoute = typeof window !== 'undefined' ? parseRoute(window.location.pathname) : { name: 'home', params: {} };
 
 export const store = reactive({
     isMobile: mobileMql ? mobileMql.matches : false,
@@ -25,7 +32,7 @@ export const store = reactive({
     mobileSearchOpen: false,
     quickOrderProduct: null,
     wishlist: loadWishlist(),
-    route: parseRoute(window.location.pathname),
+    route: initialRoute,
     loading: true,
     storeInfo: {
         name: 'باندا | PANDA',
@@ -38,8 +45,8 @@ export const store = reactive({
     featuredProducts: [],
     weeklyPicks: [],
     promoCoupons: [],
-    searchQuery: '',
-    selectedCategory: '',
+    searchQuery: initialSearchQuery(),
+    selectedCategory: initialRoute.params?.category || '',
     cart: loadCart(),
     cartOpen: false,
     toasts: [],
@@ -63,9 +70,31 @@ export function parseRoute(pathname) {
     if (clean === '/track') return { name: 'track', params: {} };
     const pageSlug = clean.replace(/^\//, '');
     if (INFO_PAGES.includes(pageSlug)) return { name: 'page', params: { page: pageSlug } };
+    const catMatch = clean.match(/^\/category\/([^/]+)$/);
+    if (catMatch) return { name: 'home', params: { category: decodeURIComponent(catMatch[1]) } };
     const m = clean.match(/^\/p\/([^/]+)$/);
     if (m) return { name: 'product', params: { slug: decodeURIComponent(m[1]) } };
     return { name: 'home', params: {} };
+}
+
+export function updatePageMeta({ title, description, path } = {}) {
+    if (typeof document === 'undefined') return;
+    if (title) document.title = title;
+    if (description) {
+        let meta = document.querySelector('meta[name="description"]');
+        if (!meta) {
+            meta = document.createElement('meta');
+            meta.setAttribute('name', 'description');
+            document.head.appendChild(meta);
+        }
+        meta.setAttribute('content', description);
+    }
+    if (path) {
+        const canonical = document.querySelector('link[rel="canonical"]');
+        if (canonical) {
+            canonical.setAttribute('href', `${window.location.origin}${path}`);
+        }
+    }
 }
 
 export function navigate(path) {
@@ -73,11 +102,17 @@ export function navigate(path) {
         window.history.pushState({}, '', path);
     }
     store.route = parseRoute(path);
+    if (store.route.name === 'home') {
+        store.selectedCategory = store.route.params?.category || '';
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 window.addEventListener('popstate', () => {
     store.route = parseRoute(window.location.pathname);
+    if (store.route.name === 'home') {
+        store.selectedCategory = store.route.params?.category || '';
+    }
 });
 
 if (mobileMql) {

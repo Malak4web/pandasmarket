@@ -41,11 +41,11 @@
                         <span class="campaign-discount-tag">{{ slide.badge }}</span>
                     </div>
 
-                    <h1>
+                    <component :is="idx === 0 ? 'h1' : 'h2'">
                         {{ slide.titleStart }}
                         <span class="highlight">{{ slide.titleHighlight }}</span>
                         {{ slide.titleEnd }}
-                    </h1>
+                    </component>
                     <p>{{ slide.subtitle }}</p>
 
                     <div class="campaign-actions">
@@ -191,7 +191,7 @@
                     </div>
                     <div class="product-body">
                         <div class="product-cat">{{ p.category?.icon }} {{ p.category?.name }}</div>
-                        <h3 class="product-title" @click="navigate('/p/' + p.slug)">{{ p.title }}</h3>
+                        <h3 class="product-title"><a :href="'/p/' + p.slug" style="color:inherit; text-decoration:none;" @click.prevent="navigate('/p/' + p.slug)">{{ p.title }}</a></h3>
 
                         <div v-if="p.stock > 0 && p.stock <= 10" style="font-size:12px; color:var(--danger); font-weight:800; margin-bottom:6px;">
                             ⚠️ متبقي {{ p.stock }} فقط في المخزن
@@ -240,7 +240,7 @@
                     </div>
                     <div class="product-body">
                         <div class="product-cat">{{ p.category?.icon }} {{ p.category?.name }}</div>
-                        <h3 class="product-title" @click="navigate('/p/' + p.slug)">{{ p.title }}</h3>
+                        <h3 class="product-title"><a :href="'/p/' + p.slug" style="color:inherit; text-decoration:none;" @click.prevent="navigate('/p/' + p.slug)">{{ p.title }}</a></h3>
                         <div class="product-price-row">
                             <span class="price-now">{{ formatEGP(p.selling_price) }}</span>
                             <span v-if="p.compare_at_price > p.selling_price" class="price-old">
@@ -370,7 +370,7 @@
                         </div>
                         <div class="product-body">
                             <div class="product-cat">{{ p.category?.icon }} {{ p.category?.name }}</div>
-                            <h3 class="product-title" @click="navigate('/p/' + p.slug)">{{ p.title }}</h3>
+                            <h3 class="product-title"><a :href="'/p/' + p.slug" style="color:inherit; text-decoration:none;" @click.prevent="navigate('/p/' + p.slug)">{{ p.title }}</a></h3>
 
                             <div style="font-size:12px; color:#dc2626; font-weight:700; margin-bottom:6px;" v-if="p.stock > 0 && p.stock <= 10">
                                 ⚠️ متبقي {{ p.stock }} فقط في المخزن
@@ -412,7 +412,7 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { store, navigate, notify, addToCart, apiRequest, formatEGP, getDisplayVariants } from '../store';
+import { store, navigate, notify, addToCart, apiRequest, formatEGP, getDisplayVariants, updatePageMeta } from '../store';
 
 const products = ref([]);
 const loadingList = ref(false);
@@ -420,7 +420,7 @@ const sortBy = ref('featured');
 const currentPage = ref(1);
 const lastPage = ref(1);
 const totalCount = ref(0);
-const selectedTopSlug = ref('');
+const selectedTopSlug = ref(store.selectedCategory || '');
 
 // Campaign Slider State
 const activeSlide = ref(0);
@@ -574,6 +574,17 @@ function resetAndFetch() {
 function selectTopCategory(slug) {
     selectedTopSlug.value = slug;
     store.selectedCategory = slug;
+    const targetPath = slug ? `/category/${encodeURIComponent(slug)}` : '/';
+    if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+    }
+    const cat = store.categories.find(c => c.slug === slug);
+    updatePageMeta({
+        title: cat
+            ? `تسوق ${cat.name} أونلاين في مصر — الدفع عند الاستلام | باندا`
+            : 'باندا مصر | PANDA — تسوق أونلاين الدفع عند الاستلام ومعاينة قبل الدفع',
+        path: targetPath,
+    });
     resetAndFetch();
 }
 
@@ -584,6 +595,10 @@ function selectVisualCategory(slug) {
 
 function selectSubCategory(slug) {
     store.selectedCategory = slug;
+    const targetPath = slug ? `/category/${encodeURIComponent(slug)}` : '/';
+    if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+    }
     resetAndFetch();
 }
 
@@ -628,7 +643,20 @@ watch(() => store.searchQuery, () => {
     searchTimer = setTimeout(resetAndFetch, 260);
 });
 
+watch(() => store.route.params?.category, (catSlug) => {
+    const next = catSlug || '';
+    if (store.selectedCategory !== next) {
+        store.selectedCategory = next;
+        selectedTopSlug.value = next;
+        resetAndFetch();
+    }
+});
+
 onMounted(() => {
+    if (store.route.params?.category) {
+        selectedTopSlug.value = store.route.params.category;
+        store.selectedCategory = store.route.params.category;
+    }
     fetchProducts(false);
     sliderTimer = setInterval(() => {
         if (!pauseSlider.value) nextSlide();

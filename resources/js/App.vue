@@ -86,6 +86,7 @@
                     <ul class="footer-links">
                         <li><a href="/" @click.prevent="goHome">الرئيسية</a></li>
                         <li><a href="/about" @click.prevent="navigate('/about')">من نحن</a></li>
+                        <li><a href="/faq" @click.prevent="navigate('/faq')">الأسئلة الشائعة</a></li>
                         <li><a href="/track" @click.prevent="navigate('/track')">تتبع شحنتك</a></li>
                         <li><a href="/contact" @click.prevent="navigate('/contact')">خدمة العملاء والمساعدة</a></li>
                     </ul>
