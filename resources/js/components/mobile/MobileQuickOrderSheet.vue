@@ -128,17 +128,21 @@ const bundles = computed(() => {
     if (Array.isArray(p.bundle_offers) && p.bundle_offers.length) {
         return p.bundle_offers.map(b => ({
             qty: b.qty,
-            label: formatBundleLabel(b.qty, p.title, true),
+            label: formatBundleLabel(b, p.title, true, p.selling_price),
             tag: b.qty === 2 ? 'الأكثر توفيراً' : (b.qty === 3 ? 'شحن مجاني' : ''),
             total: Number(b.total_price),
             freeShipping: Boolean(b.free_shipping),
         }));
     }
     const price = Number(p.selling_price || 0);
+    const twoTotal = Math.ceil((price * 0.90) / 5) * 5 * 2;
+    const threeTotal = Math.ceil((price * 0.84) / 5) * 5 * 3;
+    const fallback2 = { qty: 2, total_price: twoTotal, free_shipping: false };
+    const fallback3 = { qty: 3, total_price: threeTotal, free_shipping: true };
     return [
-        { qty: 1, label: formatBundleLabel(1, p.title, true), tag: '', total: price, freeShipping: false },
-        { qty: 2, label: formatBundleLabel(2, p.title, true), tag: 'الأكثر توفيراً', total: Math.ceil((price * 2 * 0.88) / 5) * 5, freeShipping: false },
-        { qty: 3, label: formatBundleLabel(3, p.title, true), tag: 'شحن مجاني', total: Math.ceil((price * 3 * 0.80) / 5) * 5, freeShipping: true },
+        { qty: 1, label: formatBundleLabel({ qty: 1, total_price: price }, p.title, true, price), tag: '', total: price, freeShipping: false },
+        { qty: 2, label: formatBundleLabel(fallback2, p.title, true, price), tag: 'الأكثر توفيراً', total: twoTotal, freeShipping: false },
+        { qty: 3, label: formatBundleLabel(fallback3, p.title, true, price), tag: 'شحن مجاني', total: threeTotal, freeShipping: true },
     ];
 });
 

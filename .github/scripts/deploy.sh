@@ -338,6 +338,9 @@ fi
 echo "==> Running database migrations..."
 "$PHP_BIN" artisan migrate --force
 
+echo "==> Running Panda catalog audit-fix (reclassify, exact bundles, delivery days, weekly picks)..."
+"$PHP_BIN" artisan panda:audit-fix || true
+
 if [ "$FORCE_SEED" = "true" ] || { [ "$IS_FIRST_DEPLOY" = "true" ] && [ "${SEED_ON_FIRST_DEPLOY:-true}" = "true" ]; }; then
   echo "==> Seeding database..."
   "$PHP_BIN" artisan db:seed --force

@@ -52,7 +52,7 @@
                             ✅ معاينة قبل الدفع
                         </div>
                         <div style="background:var(--surface-soft); padding:10px 6px; border-radius:12px; font-size:12px; font-weight:800;">
-                            🚚 شحن 24-72 ساعة
+                            🚚 شحن 2-5 أيام عمل
                         </div>
                         <div style="background:var(--surface-soft); padding:10px 6px; border-radius:12px; font-size:12px; font-weight:800;">
                             🛡️ ضمان 14 يوم
@@ -127,7 +127,7 @@
                             >
                                 <div>
                                     <div style="font-weight:900; font-size:15px;">
-                                        {{ formatBundleLabel(b.qty, product.title) }}
+                                        {{ formatBundleLabel(b, product.title, false, product.selling_price) }}
                                         <span v-if="b.badge" class="bundle-badge">{{ b.badge }}</span>
                                     </div>
                                     <div style="font-size:12px; color:var(--muted);">
@@ -156,7 +156,7 @@
                                 @click.stop
                                 style="width:20px; height:20px; accent-color:var(--brand-orange);"
                             />
-                            <span>⚡ عرض خاص لطلبك! أضف هذا المنتج بخصم {{ orderBump.discount_percent }}% بدون شحن إضافي</span>
+                            <span>⚡ عرض خاص لطلبك! أضف هذا المنتج {{ orderBump.discount_percent > 0 ? `بخصم ${orderBump.discount_percent}%` : 'بسعر خاص' }} بدون شحن إضافي</span>
                         </div>
                         <div class="order-bump-body">
                             <img :src="orderBump.primary_image" :alt="orderBump.title" />
@@ -216,18 +216,18 @@
                             <input v-model="couponInput" class="form-control" placeholder="عندك كود خصم؟ جرّب PANDA10" />
                             <button type="button" class="btn btn-outline" @click="applyCoupon">تطبيق</button>
                         </div>
-                        <div v-if="couponMessage" style="font-size:12.5px; font-weight:800; margin-bottom:10px;" :style="{ color: appliedCoupon ? 'var(--success)' : 'var(--danger)' }">
-                            {{ couponMessage }}
+                        <div v-if="activeCouponMessage" style="font-size:12.5px; font-weight:800; margin-bottom:10px;" :style="{ color: couponEligible ? 'var(--success)' : 'var(--danger)' }">
+                            {{ activeCouponMessage }}
                         </div>
 
                         <!-- Live Price Summary -->
                         <div class="summary-box">
                             <div class="summary-row">
-                                <span>{{ formatBundleLabel(selectedBundle?.qty || 1, product.title) }}</span>
+                                <span>{{ formatBundleLabel(selectedBundle, product.title, false, product.selling_price) }}</span>
                                 <strong>{{ formatEGP(bundleTotal) }}</strong>
                             </div>
                             <div v-if="includeBump && orderBump" class="summary-row" style="color:var(--brand-orange-dark);">
-                                <span>+ العرض الإضافي ({{ orderBump.discount_percent }}% خصم)</span>
+                                <span>+ العرض الإضافي {{ orderBump.discount_percent > 0 ? `(${orderBump.discount_percent}% خصم)` : '(سعر خاص)' }}</span>
                                 <strong>{{ formatEGP(orderBump.offer_price) }}</strong>
                             </div>
                             <div v-if="couponDiscount > 0" class="summary-row" style="color:var(--success);">
@@ -235,7 +235,7 @@
                                 <strong>- {{ formatEGP(couponDiscount) }}</strong>
                             </div>
                             <div class="summary-row">
-                                <span>مصاريف الشحن ({{ selectedGov?.name || 'اختر المحافظة' }})</span>
+                                <span>مصاريف الشحن ({{ selectedGov ? `${selectedGov.name} — ${selectedGov.delivery_days || '2-5 أيام عمل'}` : 'اختر المحافظة' }})</span>
                                 <strong :style="{ color: effectiveShipping === 0 ? 'var(--success)' : '' }">
                                     {{ effectiveShipping === 0 ? 'مجاني 🎉' : formatEGP(effectiveShipping) }}
                                 </strong>
@@ -273,7 +273,7 @@
             <section v-if="crossSells.length" class="card">
                 <div class="section-head" style="margin-bottom:14px;">
                     <div>
-                        <h2 style="font-size:20px;">🛍️ عملاء اشتروا هذا المنتج أضافوا أيضاً (خصم 15%)</h2>
+                        <h2 style="font-size:20px;">🛍️ عملاء اشتروا هذا المنتج أضافوا أيضاً (خصم خاص)</h2>
                         <span style="font-size:13px; color:var(--muted);">أضفهم للسلة واستفيد بالشحن المجاني للطلبات فوق {{ formatEGP(store.storeInfo.free_shipping_threshold) }}</span>
                     </div>
                 </div>
@@ -281,16 +281,16 @@
                     <article v-for="cs in crossSells" :key="cs.id" class="product-card">
                         <div class="product-media" @click="navigate('/p/' + cs.slug)">
                             <img :src="cs.primary_image" :alt="cs.title" />
-                            <span class="discount-float">-{{ cs.discount_percent }}%</span>
+                            <span v-if="cs.discount_percent > 0" class="discount-float">-{{ cs.discount_percent }}%</span>
                         </div>
                         <div class="product-body">
                             <h3 class="product-title" @click="navigate('/p/' + cs.slug)">{{ cs.title }}</h3>
                             <div class="product-price-row">
                                 <span class="price-now">{{ formatEGP(cs.offer_price) }}</span>
-                                <span class="price-old">{{ formatEGP(cs.original_price) }}</span>
+                                <span v-if="cs.original_price > cs.offer_price" class="price-old">{{ formatEGP(cs.original_price) }}</span>
                             </div>
                             <button class="btn btn-primary btn-sm btn-block" @click="addCrossSellToCart(cs)">
-                                أضف بخصم {{ cs.discount_percent }}% 🛒
+                                {{ cs.discount_percent > 0 ? `أضف بخصم ${cs.discount_percent}% 🛒` : 'أضف للسلة 🛒' }}
                             </button>
                         </div>
                     </article>
@@ -318,9 +318,9 @@
                         <span style="font-size:13.5px; color:var(--muted);">افتح الطلب وعاين المنتج بنفسك قبل ما تدفع جنيه واحد للمندوب، ومعاك 14 يوم استبدال واسترجاع.</span>
                     </div>
                 </div>
-                <a :href="getWhatsAppUrl('أهلاً باندا، عندي استفسار بخصوص: ' + product.title)" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
-                    💬 استفسر على واتساب
-                </a>
+                <button type="button" class="btn btn-outline btn-sm" @click="navigate('/returns')">
+                    🛡️ سياسة الاستبدال 14 يوم
+                </button>
             </section>
 
             <!-- FAQ Accordion -->
@@ -432,7 +432,7 @@
 import { ref, computed, watch, onMounted } from 'vue';
 import {
     store, navigate, notify, addToCart, apiRequest, formatEGP,
-    isSetOrBundleTitle, formatBundleLabel, getDisplayVariants, getRealReviews, getWhatsAppUrl,
+    isSetOrBundleTitle, formatBundleLabel, getDisplayVariants, getRealReviews,
 } from '../store';
 
 const props = defineProps({ slug: { type: String, required: true } });
@@ -456,7 +456,7 @@ const form = ref({
 
 const couponInput = ref('');
 const appliedCoupon = ref(null);
-const couponMessage = ref('');
+const couponError = ref('');
 const submitting = ref(false);
 
 const createdOrder = ref(null);
@@ -497,18 +497,37 @@ const bundleTotal = computed(() => Number(selectedBundle.value?.total_price || 0
 const bumpPrice = computed(() => (includeBump.value && orderBump.value ? Number(orderBump.value.offer_price) : 0));
 const subtotal = computed(() => bundleTotal.value + bumpPrice.value);
 
+const couponEligible = computed(() => {
+    if (!appliedCoupon.value) return false;
+    const minOrder = Number(appliedCoupon.value.min_order || 0);
+    return subtotal.value >= minOrder;
+});
+
 const couponDiscount = computed(() => {
-    if (!appliedCoupon.value) return 0;
-    if (appliedCoupon.value.type === 'percent') return Math.round(subtotal.value * (appliedCoupon.value.value / 100));
-    if (appliedCoupon.value.type === 'fixed') return Math.min(subtotal.value, appliedCoupon.value.discount);
+    if (!appliedCoupon.value || !couponEligible.value) return 0;
+    if (appliedCoupon.value.type === 'percent') return Math.round(subtotal.value * (Number(appliedCoupon.value.value || 0) / 100));
+    if (appliedCoupon.value.type === 'fixed') return Math.min(subtotal.value, Number(appliedCoupon.value.value ?? appliedCoupon.value.discount ?? 0));
     return 0;
+});
+
+const activeCouponMessage = computed(() => {
+    if (appliedCoupon.value) {
+        if (!couponEligible.value) {
+            return `الحد الأدنى لاستخدام الكود ${appliedCoupon.value.code} هو ${formatEGP(appliedCoupon.value.min_order)}.`;
+        }
+        if (appliedCoupon.value.free_shipping) {
+            return 'مبروك! حصلت على شحن مجاني 🎉';
+        }
+        return `تم تطبيق خصم ${formatEGP(couponDiscount.value)} بنجاح 🎉`;
+    }
+    return couponError.value;
 });
 
 const selectedGov = computed(() => store.governorates.find(g => g.id === Number(form.value.governorate_id)));
 
 const effectiveShipping = computed(() => {
     if (selectedBundle.value?.free_shipping) return 0;
-    if (appliedCoupon.value?.free_shipping) return 0;
+    if (couponEligible.value && appliedCoupon.value?.free_shipping) return 0;
     if ((subtotal.value - couponDiscount.value) >= Number(store.storeInfo.free_shipping_threshold || 999)) return 0;
     return Number(selectedGov.value?.shipping_fee ?? 95);
 });
@@ -519,10 +538,14 @@ async function loadProduct() {
     loading.value = true;
     includeBump.value = false;
     appliedCoupon.value = null;
-    couponMessage.value = '';
+    couponError.value = '';
     try {
         const res = await apiRequest('/api/products/' + encodeURIComponent(props.slug));
         product.value = res.product;
+        if (res.redirected_from && res.product?.slug && res.product.slug !== props.slug) {
+            window.history.replaceState({}, '', '/p/' + encodeURIComponent(res.product.slug));
+            notify('تم توجيهك لأقرب عرض متاح حالياً ✨', 'info');
+        }
         orderBump.value = res.order_bump;
         crossSells.value = res.cross_sells || [];
         activeImage.value = res.product.primary_image;
@@ -543,16 +566,23 @@ async function loadProduct() {
 
 async function applyCoupon() {
     if (!couponInput.value.trim()) return;
+    couponError.value = '';
     try {
         const res = await apiRequest('/api/coupons/validate', {
             method: 'POST',
             body: JSON.stringify({ code: couponInput.value.trim(), subtotal: subtotal.value }),
         });
-        appliedCoupon.value = { ...res, value: res.type === 'percent' ? Math.round((res.discount / subtotal.value) * 100) : res.discount };
-        couponMessage.value = res.message;
+        const pctOrVal = res.value !== undefined && res.value !== null
+            ? Number(res.value)
+            : (res.type === 'percent' && subtotal.value > 0 ? Math.round((res.discount / subtotal.value) * 100) : Number(res.discount || 0));
+        appliedCoupon.value = {
+            ...res,
+            value: pctOrVal,
+            min_order: Number(res.min_order || 0),
+        };
     } catch (e) {
         appliedCoupon.value = null;
-        couponMessage.value = e.message;
+        couponError.value = e.message;
     }
 }
 
@@ -579,7 +609,7 @@ async function submitDirectOrder() {
             method: 'POST',
             body: JSON.stringify({
                 ...form.value,
-                coupon_code: appliedCoupon.value?.code || null,
+                coupon_code: couponEligible.value ? (appliedCoupon.value?.code || null) : null,
                 source_product_id: product.value.id,
                 items,
             }),

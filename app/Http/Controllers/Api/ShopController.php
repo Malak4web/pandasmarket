@@ -81,12 +81,49 @@ class ShopController extends Controller
 
         $totalProducts = Product::where('is_active', true)->count();
 
-        $featured = Product::with('category:id,name,slug,icon')
+        $candidates = Product::with('category:id,name,slug,icon')
             ->where('is_active', true)
+            ->where('stock', '>', 0)
             ->orderByDesc('is_featured')
             ->orderByDesc('id')
-            ->limit(12)
-            ->get();
+            ->limit(120)
+            ->get()
+            ->filter(fn (Product $p) => !SafkaService::isNicheOrSensitiveTitle((string) $p->title))
+            ->values();
+
+        $ranked = $candidates
+            ->sortByDesc(fn (Product $p) => SafkaService::storefrontAppealScore($p))
+            ->values();
+
+        $featured = $ranked->take(12)->values();
+        $featuredTopIds = $featured->take(4)->pluck('id')->all();
+
+        // Curate 6 diverse, visually appealing mass-market products for Weekly Picks
+        $weeklyPool = $ranked->reject(fn (Product $p) => in_array($p->id, $featuredTopIds, true))->values();
+        $weeklyPicks = collect();
+        $catCounts = [];
+        foreach ($weeklyPool as $p) {
+            $slug = $p->category?->slug ?? 'other';
+            if (($catCounts[$slug] ?? 0) >= 2) {
+                continue;
+            }
+            $weeklyPicks->push($p);
+            $catCounts[$slug] = ($catCounts[$slug] ?? 0) + 1;
+            if ($weeklyPicks->count() >= 6) {
+                break;
+            }
+        }
+        if ($weeklyPicks->count() < 6) {
+            $pickedIds = $weeklyPicks->pluck('id')->all();
+            foreach ($weeklyPool as $p) {
+                if (!in_array($p->id, $pickedIds, true)) {
+                    $weeklyPicks->push($p);
+                    if ($weeklyPicks->count() >= 6) {
+                        break;
+                    }
+                }
+            }
+        }
 
         return response()->json([
             'store' => [
@@ -100,6 +137,7 @@ class ShopController extends Controller
             'categories' => $topCategories,
             'governorates' => $governorates,
             'featured_products' => $featured,
+            'weekly_picks' => $weeklyPicks->values(),
             'promo_coupons' => Coupon::where('is_active', true)->get(['code', 'type', 'value', 'min_order']),
         ]);
     }
@@ -160,7 +198,16 @@ class ShopController extends Controller
         $product = Product::with([
             'category:id,name,slug,icon',
             'crossSellLinks.crossSellProduct.category:id,name,slug,icon',
-        ])->where('slug', $slug)->where('is_active', true)->firstOrFail();
+        ])->where('slug', $slug)->where('is_active', true)->first();
+
+        $redirectedFrom = null;
+        if (!$product) {
+            $product = $this->resolveReplacementProduct($slug);
+            if (!$product) {
+                abort(404, 'المنتج غير متاح حالياً.');
+            }
+            $redirectedFrom = $slug;
+        }
 
         if ($product->taager_product_id && $safka->hasCredentials() && (!$product->synced_at || $product->synced_at->lt(now()->subMinutes(30)))) {
             $product = $safka->refreshProduct($product);
@@ -176,12 +223,16 @@ class ShopController extends Controller
                 return null;
             }
             $target = $link->crossSellProduct;
+            $origPrice = (float) $target->selling_price;
             $discount = (int) $link->discount_percent;
-            $rawOffer = ceil(($target->selling_price * (1 - $discount / 100)) / 5) * 5;
+            $rawOffer = ceil(($origPrice * (1 - $discount / 100)) / 5) * 5;
             $minSafe = $target->taager_wholesale_price > 0
                 ? ceil(max($target->taager_wholesale_price + 40, $target->taager_wholesale_price * 1.15) / 5) * 5
                 : $rawOffer;
-            $offerPrice = max($rawOffer, $minSafe);
+            $offerPrice = min($origPrice, max($rawOffer, $minSafe));
+            $actualDiscount = $origPrice > 0
+                ? max(0, (int) round((($origPrice - $offerPrice) / $origPrice) * 100))
+                : 0;
 
             return [
                 'id' => $target->id,
@@ -189,9 +240,9 @@ class ShopController extends Controller
                 'taager_sku' => $target->taager_sku,
                 'title' => $target->title,
                 'primary_image' => $target->primary_image,
-                'original_price' => (float) $target->selling_price,
+                'original_price' => $origPrice,
                 'offer_price' => (float) $offerPrice,
-                'discount_percent' => $discount,
+                'discount_percent' => $actualDiscount,
                 'pitch' => $link->pitch,
                 'category' => $target->category,
             ];
@@ -206,29 +257,100 @@ class ShopController extends Controller
                 ->orderByDesc('is_featured')
                 ->limit(4)
                 ->get()
-                ->map(fn ($t) => [
-                    'id' => $t->id,
-                    'slug' => $t->slug,
-                    'taager_sku' => $t->taager_sku,
-                    'title' => $t->title,
-                    'primary_image' => $t->primary_image,
-                    'original_price' => (float) $t->selling_price,
-                    'offer_price' => (float) max(
-                        ceil(($t->selling_price * 0.85) / 5) * 5,
-                        $t->taager_wholesale_price > 0 ? ceil(max($t->taager_wholesale_price + 40, $t->taager_wholesale_price * 1.15) / 5) * 5 : 0
-                    ),
-                    'discount_percent' => 15,
-                    'pitch' => 'يُشترى معاً باستمرار',
-                    'category' => $t->category,
-                ]);
+                ->map(function ($t) {
+                    $origPrice = (float) $t->selling_price;
+                    $rawOffer = ceil(($origPrice * 0.85) / 5) * 5;
+                    $minSafe = $t->taager_wholesale_price > 0
+                        ? ceil(max($t->taager_wholesale_price + 40, $t->taager_wholesale_price * 1.15) / 5) * 5
+                        : 0;
+                    $offerPrice = min($origPrice, max($rawOffer, $minSafe));
+                    $actualDiscount = $origPrice > 0
+                        ? max(0, (int) round((($origPrice - $offerPrice) / $origPrice) * 100))
+                        : 0;
+
+                    return [
+                        'id' => $t->id,
+                        'slug' => $t->slug,
+                        'taager_sku' => $t->taager_sku,
+                        'title' => $t->title,
+                        'primary_image' => $t->primary_image,
+                        'original_price' => $origPrice,
+                        'offer_price' => (float) $offerPrice,
+                        'discount_percent' => $actualDiscount,
+                        'pitch' => 'يُشترى معاً باستمرار',
+                        'category' => $t->category,
+                    ];
+                });
         }
 
         return response()->json([
             'product' => $product,
+            'redirected_from' => $redirectedFrom,
             'order_bump' => $formatOffer($bumpLink),
             'post_purchase_upsell' => $formatOffer($upsellLink),
             'cross_sells' => $crossSells,
         ]);
+    }
+
+    /**
+     * Resolve deactivated/legacy ad links (e.g., old Taager slugs such as knives) to the closest active product.
+     */
+    protected function resolveReplacementProduct(string $slug): ?Product
+    {
+        $inactive = Product::where('slug', $slug)->first();
+        $keywords = [];
+
+        if ($inactive && $inactive->title) {
+            $words = preg_split('/[\s\-_\/|]+/u', mb_strtolower($inactive->title));
+            $keywords = array_values(array_filter($words, fn ($w) => mb_strlen($w) >= 3 && !in_array($w, ['عرض', 'طقم', 'قطع', 'قطعة', 'ثلاث', 'جديد', 'اصلي', 'أصلي'], true)));
+        }
+
+        $slugLower = mb_strtolower($slug);
+        $aliasMap = [
+            'skakyn' => 'سكاكين',
+            'skyn' => 'سكين',
+            'knives' => 'سكاكين',
+            'knife' => 'سكين',
+            'shahn' => 'شاحن',
+            'charger' => 'شاحن',
+            'kshaf' => 'كشاف',
+            'msaj' => 'مساج',
+            'massage' => 'مساج',
+        ];
+        foreach ($aliasMap as $latin => $arabic) {
+            if (str_contains($slugLower, $latin)) {
+                array_unshift($keywords, $arabic);
+            }
+        }
+
+        foreach (array_slice(array_unique($keywords), 0, 4) as $kw) {
+            $match = Product::with([
+                'category:id,name,slug,icon',
+                'crossSellLinks.crossSellProduct.category:id,name,slug,icon',
+            ])
+                ->where('is_active', true)
+                ->where('title', 'like', "%{$kw}%")
+                ->orderByDesc('is_featured')
+                ->orderByDesc('stock')
+                ->first();
+            if ($match) {
+                return $match;
+            }
+        }
+
+        if ($inactive && $inactive->category_id) {
+            return Product::with([
+                'category:id,name,slug,icon',
+                'crossSellLinks.crossSellProduct.category:id,name,slug,icon',
+            ])
+                ->where('is_active', true)
+                ->where('category_id', $inactive->category_id)
+                ->orderByDesc('is_featured')
+                ->orderByDesc('stock')
+                ->first();
+        }
+
+        return null;
     }
 
     public function cartCrossSells(Request $request): JsonResponse
@@ -241,16 +363,28 @@ class ShopController extends Controller
             ->orderByDesc('is_featured')
             ->limit(4)
             ->get()
-            ->map(fn ($t) => [
-                'id' => $t->id,
-                'slug' => $t->slug,
-                'taager_sku' => $t->taager_sku,
-                'title' => $t->title,
-                'primary_image' => $t->primary_image,
-                'original_price' => (float) $t->selling_price,
-                'offer_price' => (float) (ceil(($t->selling_price * 0.85) / 5) * 5),
-                'discount_percent' => 15,
-            ]);
+            ->map(function ($t) {
+                $origPrice = (float) $t->selling_price;
+                $rawOffer = ceil(($origPrice * 0.85) / 5) * 5;
+                $minSafe = $t->taager_wholesale_price > 0
+                    ? ceil(max($t->taager_wholesale_price + 40, $t->taager_wholesale_price * 1.15) / 5) * 5
+                    : 0;
+                $offerPrice = min($origPrice, max($rawOffer, $minSafe));
+                $actualDiscount = $origPrice > 0
+                    ? max(0, (int) round((($origPrice - $offerPrice) / $origPrice) * 100))
+                    : 0;
+
+                return [
+                    'id' => $t->id,
+                    'slug' => $t->slug,
+                    'taager_sku' => $t->taager_sku,
+                    'title' => $t->title,
+                    'primary_image' => $t->primary_image,
+                    'original_price' => $origPrice,
+                    'offer_price' => (float) $offerPrice,
+                    'discount_percent' => $actualDiscount,
+                ];
+            });
 
         return response()->json(['items' => $items]);
     }
@@ -289,6 +423,8 @@ class ShopController extends Controller
             'ok' => true,
             'code' => $coupon->code,
             'type' => $coupon->type,
+            'value' => (float) $coupon->value,
+            'min_order' => (float) $coupon->min_order,
             'discount' => $discount,
             'free_shipping' => $freeShipping,
             'message' => $freeShipping ? 'مبروك! حصلت على شحن مجاني 🎉' : "تم تطبيق خصم {$discount} ج.م بنجاح 🎉",

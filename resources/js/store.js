@@ -36,6 +36,7 @@ export const store = reactive({
     categories: [],
     governorates: [],
     featuredProducts: [],
+    weeklyPicks: [],
     promoCoupons: [],
     searchQuery: '',
     selectedCategory: '',
@@ -188,6 +189,7 @@ export async function bootstrapShop() {
         store.categories = data.categories || [];
         store.governorates = data.governorates || [];
         store.featuredProducts = data.featured_products || [];
+        store.weeklyPicks = data.weekly_picks || [];
         store.promoCoupons = data.promo_coupons || [];
     } catch (e) {
         notify('تعذر تحميل بيانات المتجر: ' + e.message, 'error');
@@ -208,22 +210,66 @@ export function isSetOrBundleTitle(title = '') {
 }
 
 /**
- * Return a crystal-clear Arabic bundle label so multi-piece offers (e.g. "عرض ثلاث قطع سكاكين")
- * never confuse customers with "قطعة / قطعتين / 3 قطع".
+ * Compute the exact real discount percentage for a bundle offer so displayed
+ * labels ALWAYS match the actual price math (never hardcoded 12%/20%).
  */
-export function formatBundleLabel(qty, productTitle = '', short = false) {
+export function getBundleDiscountPct(bundle, baseUnitPrice = null) {
+    if (!bundle || typeof bundle !== 'object') return 0;
+    const qty = Number(bundle.qty || 1);
+    if (qty <= 1) return 0;
+    const unitBase = Number(baseUnitPrice || 0);
+    const total = Number(bundle.total_price ?? bundle.total ?? 0);
+    if (unitBase > 0 && total > 0) {
+        const full = unitBase * qty;
+        const pct = Math.round(((full - total) / full) * 100);
+        return Math.max(0, pct);
+    }
+    if (typeof bundle.discount_percent === 'number') {
+        return Math.max(0, Math.round(bundle.discount_percent));
+    }
+    const savings = Number(bundle.savings || 0);
+    if (savings > 0 && total > 0) {
+        const full = total + savings;
+        return Math.max(0, Math.round((savings / full) * 100));
+    }
+    return 0;
+}
+
+/**
+ * Return a crystal-clear Arabic bundle label with the EXACT calculated discount percentage,
+ * so multi-piece offers (e.g. "عرض ثلاث قطع سكاكين") never confuse customers or misstate savings.
+ */
+export function formatBundleLabel(bundleOrQty, productTitle = '', short = false, baseUnitPrice = null) {
+    const isObj = bundleOrQty && typeof bundleOrQty === 'object';
+    const qty = isObj ? Number(bundleOrQty.qty || 1) : Number(bundleOrQty || 1);
+    const pct = isObj ? getBundleDiscountPct(bundleOrQty, baseUnitPrice) : 0;
+    const freeShip = isObj ? Boolean(bundleOrQty.free_shipping ?? bundleOrQty.freeShipping) : qty >= 3;
     const isSet = isSetOrBundleTitle(productTitle);
+
     if (qty === 1) {
         if (short) return isSet ? 'عرض واحد' : 'قطعة واحدة';
         return isSet ? 'عرض واحد (نفس العرض المعلن)' : 'قطعة واحدة';
     }
     if (qty === 2) {
-        if (short) return isSet ? 'عرضين (-12%)' : 'قطعتين (-12%)';
-        return isSet ? 'عرضين (×2) — وفر 12%' : 'قطعتين (وفر 12%)';
+        if (short) {
+            const base = isSet ? 'عرضين' : 'قطعتين';
+            return pct > 0 ? `${base} (-${pct}%)` : base;
+        }
+        if (isSet) {
+            return pct > 0 ? `عرضين (×2) — وفر ${pct}%` : 'عرضين (×2)';
+        }
+        return pct > 0 ? `قطعتين (وفر ${pct}%)` : 'قطعتين';
     }
     if (qty === 3) {
-        if (short) return isSet ? '3 عروض (-20%)' : '3 قطع (-20%)';
-        return isSet ? '3 عروض (×3) — وفر 20% + شحن مجاني' : '3 قطع (وفر 20% + شحن مجاني)';
+        if (short) {
+            const base = isSet ? '3 عروض' : '3 قطع';
+            return pct > 0 ? `${base} (-${pct}%)` : base;
+        }
+        const shipTxt = freeShip ? ' + شحن مجاني' : '';
+        if (isSet) {
+            return pct > 0 ? `3 عروض (×3) — وفر ${pct}%${shipTxt}` : `3 عروض (×3)${shipTxt ? ' — شحن مجاني' : ''}`;
+        }
+        return pct > 0 ? `3 قطع (وفر ${pct}%${shipTxt})` : `3 قطع${shipTxt ? ' (شحن مجاني)' : ''}`;
     }
     return isSet ? `${qty} عروض` : `${qty} قطع`;
 }
@@ -265,9 +311,4 @@ const BOILERPLATE_REVIEW_SIGNATURES = [
 export function getRealReviews(product) {
     if (!product || !Array.isArray(product.reviews)) return [];
     return product.reviews.filter(r => r && r.comment && !BOILERPLATE_REVIEW_SIGNATURES.includes(String(r.comment).trim()));
-}
-
-export function getWhatsAppUrl(message = 'أهلاً متجر باندا، محتاج مساعدة بخصوص طلب') {
-    const raw = String(store.storeInfo.whatsapp || '201000000000').replace(/\D+/g, '');
-    return `https://wa.me/${raw}?text=${encodeURIComponent(message)}`;
 }

@@ -299,16 +299,6 @@ class AdminDashboardController extends Controller
 
     protected function rebuildBundles(float $price, float $wholesale): array
     {
-        $minSafe = $wholesale > 0 ? (ceil(max($wholesale + 40, $wholesale * 1.15) / 5) * 5) : 0;
-        $twoUnit = max($minSafe, ceil(($price * 0.90) / 5) * 5);
-        $threeUnit = max($minSafe, ceil(($price * 0.84) / 5) * 5);
-        $twoTotal = $twoUnit * 2;
-        $threeTotal = $threeUnit * 3;
-
-        return [
-            ['qty' => 1, 'label' => 'قطعة واحدة', 'badge' => null, 'unit_price' => $price, 'total_price' => $price, 'savings' => 0, 'free_shipping' => false],
-            ['qty' => 2, 'label' => 'قطعتين (وفر 10%)', 'badge' => 'الأكثر طلباً 🔥', 'unit_price' => $twoUnit, 'total_price' => $twoTotal, 'savings' => max(0, ($price * 2) - $twoTotal), 'free_shipping' => false],
-            ['qty' => 3, 'label' => '3 قطع (وفر 16% + شحن مجاني)', 'badge' => 'أفضل قيمة 🎁', 'unit_price' => $threeUnit, 'total_price' => $threeTotal, 'savings' => max(0, ($price * 3) - $threeTotal), 'free_shipping' => true],
-        ];
+        return SafkaService::calculateBundles($price, $wholesale);
     }
 }

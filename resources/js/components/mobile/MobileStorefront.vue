@@ -149,7 +149,7 @@
                 <div class="m-promo-scrim"></div>
                 <div class="m-promo-body">
                     <span class="m-promo-tag">🎁 عروض الكميات</span>
-                    <h4>اطلب 3 قطع ووفر <span>20%</span></h4>
+                    <h4>اطلب 3 قطع ووفر حتى <span>16%</span></h4>
                     <p>+ شحن مجاني لكل محافظات مصر</p>
                 </div>
             </div>
@@ -255,7 +255,7 @@
             <p>على ذوقك، في سلة واحدة • شحن سريع لجميع محافظات مصر</p>
             <div class="m-footer-links">
                 <a href="/about" @click.prevent="navigate('/about')">من نحن</a>
-                <a href="/contact" @click.prevent="navigate('/contact')">تواصل معنا وواتساب</a>
+                <a href="/contact" @click.prevent="navigate('/contact')">خدمة العملاء</a>
                 <a href="/returns" @click.prevent="navigate('/returns')">الاستبدال والاسترجاع</a>
                 <a href="/shipping" @click.prevent="navigate('/shipping')">سياسة الشحن</a>
                 <a href="/privacy" @click.prevent="navigate('/privacy')">الخصوصية</a>
@@ -341,6 +341,9 @@ const specialOffers = computed(() => {
 });
 
 const weeklyPicks = computed(() => {
+    if (store.weeklyPicks.length) {
+        return store.weeklyPicks.slice(0, 6);
+    }
     const pool = store.featuredProducts.length ? store.featuredProducts : products.value;
     const offerIds = new Set(specialOffers.value.map(p => p.id));
     const rest = pool.filter(p => !offerIds.has(p.id));

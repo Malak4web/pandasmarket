@@ -71,7 +71,7 @@
                             <span>معاينة قبل الدفع</span>
                         </div>
                         <div>
-                            <strong>24-72س</strong>
+                            <strong>2-5 أيام</strong>
                             <span>شحن لكل مصر</span>
                         </div>
                     </div>
@@ -267,7 +267,7 @@
                 <div class="promo-bento-scrim"></div>
                 <div class="promo-bento-content">
                     <span class="promo-kicker">🎁 عروض التوفير الذكية</span>
-                    <h3>اطلب 3 قطع ووفر <span>20%</span> + شحن مجاني</h3>
+                    <h3>اطلب 3 قطع ووفر حتى <span>16%</span> + شحن مجاني</h3>
                     <p>خصم تلقائي داخل صفحة كل منتج على عروض القطعتين والـ 3 قطع.</p>
                     <button type="button" class="btn btn-primary btn-sm">تصفح المنتجات الآن ←</button>
                 </div>
@@ -511,6 +511,9 @@ const specialOffers = computed(() => {
 });
 
 const weeklyPicks = computed(() => {
+    if (store.weeklyPicks.length) {
+        return store.weeklyPicks.slice(0, 4);
+    }
     const pool = store.featuredProducts.length ? store.featuredProducts : products.value;
     const offerIds = new Set(specialOffers.value.map(p => p.id));
     const rest = pool.filter(p => !offerIds.has(p.id));

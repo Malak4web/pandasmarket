@@ -90,10 +90,10 @@
                 <span style="color:var(--primary-dark);">الإجمالي عند الاستلام: {{ formatEGP(o.total) }}</span>
             </div>
             <div style="margin-top:14px; padding-top:12px; border-top:1px dashed var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-                <span style="font-size:13px; color:var(--muted);">محتاج مساعدة بخصوص الشحنة؟ فريق باندا معاك فوراً.</span>
-                <a :href="getWhatsAppUrl('أهلاً باندا، بستفسر عن الطلب رقم: ' + o.order_number)" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
-                    💬 تواصل معنا على واتساب
-                </a>
+                <span style="font-size:13px; color:var(--muted);">✅ لك الحق الكامل في معاينة الشحنة قبل الدفع للمندوب + ضمان استبدال 14 يوم.</span>
+                <button type="button" class="btn btn-outline btn-sm" @click="navigate('/shipping')">
+                    🚚 سياسة الشحن والتوصيل
+                </button>
             </div>
         </div>
     </div>
@@ -101,7 +101,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue';
-import { apiRequest, formatEGP, getWhatsAppUrl } from '../store';
+import { apiRequest, formatEGP, navigate } from '../store';
 
 const query = ref('');
 const orders = ref([]);

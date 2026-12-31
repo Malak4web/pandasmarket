@@ -305,20 +305,24 @@ class OrderController extends Controller
 
         if ($upsellLink && $upsellLink->crossSellProduct) {
             $p = $upsellLink->crossSellProduct;
+            $origPrice = (float) $p->selling_price;
             $disc = (int) $upsellLink->discount_percent;
-            $rawOffer = ceil(($p->selling_price * (1 - $disc / 100)) / 5) * 5;
+            $rawOffer = ceil(($origPrice * (1 - $disc / 100)) / 5) * 5;
             $minSafe = $p->taager_wholesale_price > 0
                 ? ceil(max($p->taager_wholesale_price + 40, $p->taager_wholesale_price * 1.15) / 5) * 5
                 : $rawOffer;
-            $offerPrice = max($rawOffer, $minSafe);
+            $offerPrice = min($origPrice, max($rawOffer, $minSafe));
+            $actualDiscount = $origPrice > 0
+                ? max(0, (int) round((($origPrice - $offerPrice) / $origPrice) * 100))
+                : 0;
 
             return [
                 'product_id' => $p->id,
                 'title' => $p->title,
                 'primary_image' => $p->primary_image,
-                'original_price' => (float) $p->selling_price,
+                'original_price' => $origPrice,
                 'offer_price' => (float) $offerPrice,
-                'discount_percent' => $disc,
+                'discount_percent' => $actualDiscount,
                 'pitch' => $upsellLink->pitch,
             ];
         }
@@ -332,20 +336,26 @@ class OrderController extends Controller
             return null;
         }
 
-        $rawOffer = ceil(($fallback->selling_price * 0.70) / 5) * 5;
+        $origPrice = (float) $fallback->selling_price;
+        $rawOffer = ceil(($origPrice * 0.70) / 5) * 5;
         $minSafe = $fallback->taager_wholesale_price > 0
             ? ceil(max($fallback->taager_wholesale_price + 40, $fallback->taager_wholesale_price * 1.15) / 5) * 5
             : $rawOffer;
-        $offerPrice = max($rawOffer, $minSafe);
+        $offerPrice = min($origPrice, max($rawOffer, $minSafe));
+        $actualDiscount = $origPrice > 0
+            ? max(0, (int) round((($origPrice - $offerPrice) / $origPrice) * 100))
+            : 0;
 
         return [
             'product_id' => $fallback->id,
             'title' => $fallback->title,
             'primary_image' => $fallback->primary_image,
-            'original_price' => (float) $fallback->selling_price,
+            'original_price' => $origPrice,
             'offer_price' => (float) $offerPrice,
-            'discount_percent' => 30,
-            'pitch' => 'عرض حصري لمرة واحدة! أضف هذا المنتج لنفس الشحنة بخصم 30% بدون مصاريف شحن إضافية',
+            'discount_percent' => $actualDiscount,
+            'pitch' => $actualDiscount > 0
+                ? "عرض حصري لمرة واحدة! أضف هذا المنتج لنفس الشحنة بخصم {$actualDiscount}% بدون مصاريف شحن إضافية"
+                : 'عرض حصري لمرة واحدة! أضف هذا المنتج لنفس الشحنة بدون مصاريف شحن إضافية',
         ];
     }
 }

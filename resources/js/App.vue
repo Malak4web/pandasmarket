@@ -87,7 +87,7 @@
                         <li><a href="/" @click.prevent="goHome">الرئيسية</a></li>
                         <li><a href="/about" @click.prevent="navigate('/about')">من نحن</a></li>
                         <li><a href="/track" @click.prevent="navigate('/track')">تتبع شحنتك</a></li>
-                        <li><a href="/contact" @click.prevent="navigate('/contact')">تواصل معنا وواتساب</a></li>
+                        <li><a href="/contact" @click.prevent="navigate('/contact')">خدمة العملاء والمساعدة</a></li>
                     </ul>
                 </div>
 
@@ -101,18 +101,17 @@
                 </div>
 
                 <div>
-                    <h4 class="footer-heading">خدمة العملاء</h4>
+                    <h4 class="footer-heading">تتبع طلبك بسهولة</h4>
                     <p style="font-size:13px; opacity:0.8; margin-bottom:12px;">
-                        فريق باندا جاهز للرد على استفساراتك يومياً من 10 ص إلى 10 م.
+                        تابع حالة شحنتك لحظة بلحظة برقم الطلب أو رقم الموبايل من صفحة تتبع الطلبات.
                     </p>
-                    <a
-                        :href="getWhatsAppUrl('أهلاً متجر باندا، عندي استفسار')"
-                        target="_blank"
-                        rel="noopener"
+                    <button
+                        type="button"
                         class="btn btn-primary btn-sm"
+                        @click="navigate('/track')"
                     >
-                        💬 تواصل معنا على واتساب
-                    </a>
+                        📦 تتبع طلبك الآن
+                    </button>
                 </div>
             </div>
             <div class="container footer-bottom">
@@ -139,7 +138,7 @@
 
 <script setup>
 import { computed, watch, onMounted } from 'vue';
-import { store, cartCount, navigate, notify, bootstrapShop, formatEGP, getWhatsAppUrl } from './store';
+import { store, cartCount, navigate, notify, bootstrapShop, formatEGP } from './store';
 import StorefrontView from './components/StorefrontView.vue';
 import ProductLandingView from './components/ProductLandingView.vue';
 import CartDrawer from './components/CartDrawer.vue';

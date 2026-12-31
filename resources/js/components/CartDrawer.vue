@@ -66,7 +66,7 @@
                 <!-- Smart Cart Cross-Sell -->
                 <div v-if="crossSells.length" style="background:var(--brand-cream); border:1px solid var(--border); border-radius:14px; padding:12px; margin-bottom:16px;">
                     <div style="font-size:13px; font-weight:900; color:var(--brand-charcoal); margin-bottom:8px;">
-                        🔥 أكمل طلبك بخصم 15% فوري:
+                        🔥 أكمل طلبك بخصم خاص فوري:
                     </div>
                     <div style="display:flex; flex-direction:column; gap:8px;">
                         <div v-for="cs in crossSells.slice(0, 2)" :key="cs.id" style="display:flex; align-items:center; gap:8px; background:#fff; padding:8px; border-radius:10px;">
@@ -74,9 +74,9 @@
                             <div style="flex:1; min-width:0;">
                                 <div style="font-size:12.5px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ cs.title }}</div>
                                 <strong style="font-size:13px; color:var(--primary-dark);">{{ formatEGP(cs.offer_price) }}</strong>
-                                <span style="font-size:11px; color:var(--muted); text-decoration:line-through; margin-right:5px;">{{ formatEGP(cs.original_price) }}</span>
+                                <span v-if="cs.original_price > cs.offer_price" style="font-size:11px; color:var(--muted); text-decoration:line-through; margin-right:5px;">{{ formatEGP(cs.original_price) }}</span>
                             </div>
-                            <button class="btn btn-accent btn-sm" @click="addToCart(cs, 1, null, cs.offer_price, 15)">+ أضف</button>
+                            <button class="btn btn-accent btn-sm" @click="addToCart(cs, 1, null, cs.offer_price, cs.discount_percent || 0)">+ أضف</button>
                         </div>
                     </div>
                 </div>
