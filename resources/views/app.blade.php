@@ -24,6 +24,9 @@
     <title>{{ $seo['title'] }}</title>
     <meta name="description" content="{{ $seo['description'] }}">
     <meta name="robots" content="{{ $seo['robots'] ?? 'index, follow' }}">
+    @if(config('seo.google_site_verification'))
+        <meta name="google-site-verification" content="{{ config('seo.google_site_verification') }}">
+    @endif
     <link rel="canonical" href="{{ $seo['canonical'] }}">
     <link rel="alternate" hreflang="{{ config('seo.hreflang', 'ar-EG') }}" href="{{ $seo['canonical'] }}">
     <link rel="alternate" hreflang="x-default" href="{{ $seo['canonical'] }}">
