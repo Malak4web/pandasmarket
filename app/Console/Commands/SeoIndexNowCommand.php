@@ -10,23 +10,32 @@ use Illuminate\Support\Facades\Http;
 
 class SeoIndexNowCommand extends Command
 {
-    protected $signature = 'seo:indexnow {--limit=600 : Max product URLs to submit} {--from-sitemap : Fetch URLs from live XML sitemaps instead of local DB} {--dry-run : Show payload without sending}';
+    protected $signature = 'seo:indexnow {--url= : Base URL to submit} {--limit=600 : Max product URLs to submit} {--from-sitemap : Fetch URLs from live XML sitemaps instead of local DB} {--dry-run : Show payload without sending}';
 
     protected $description = 'Submit key Panda Market URLs to IndexNow (Bing, ChatGPT Search, Yandex, Seznam, Naver)';
 
     public function handle(SeoService $seo): int
     {
-        $baseUrl = $seo->baseUrl();
+        $optUrl = rtrim((string) $this->option('url'), '/');
+        $baseUrl = $optUrl !== '' ? $optUrl : $seo->baseUrl();
+        $fromSitemap = (bool) $this->option('from-sitemap');
+        if ($fromSitemap && $optUrl === '' && (str_contains($baseUrl, 'localhost') || str_contains($baseUrl, '127.0.0.1'))) {
+            $baseUrl = 'https://pandasmarket.com';
+        }
         $host = (string) parse_url($baseUrl, PHP_URL_HOST);
         $key = (string) config('seo.indexnow_key');
         $limit = max(1, (int) $this->option('limit'));
 
-        $urls = $this->option('from-sitemap')
+        $urls = $fromSitemap
             ? $this->collectFromSitemaps($baseUrl, $limit)
             : $this->collectFromDatabase($seo, $limit);
 
-        if (empty($urls) && ! $this->option('from-sitemap')) {
+        if (empty($urls) && ! $fromSitemap) {
             $this->warn('Local database empty or unavailable — falling back to live XML sitemaps.');
+            if ($optUrl === '' && (str_contains($baseUrl, 'localhost') || str_contains($baseUrl, '127.0.0.1'))) {
+                $baseUrl = 'https://pandasmarket.com';
+                $host = (string) parse_url($baseUrl, PHP_URL_HOST);
+            }
             $urls = $this->collectFromSitemaps($baseUrl, $limit);
         }
 
@@ -41,7 +50,7 @@ class SeoIndexNowCommand extends Command
         $payload = [
             'host' => $host,
             'key' => $key,
-            'keyLocation' => $seo->absoluteUrl('/'.$key.'.txt'),
+            'keyLocation' => $baseUrl.'/'.$key.'.txt',
             'urlList' => $urls,
         ];
 
