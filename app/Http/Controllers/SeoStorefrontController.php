@@ -155,8 +155,8 @@ class SeoStorefrontController extends Controller
             ? $this->seo->absoluteUrl($product->primary_image)
             : $this->seo->absoluteUrl((string) config('seo.default_og_image'));
 
-        $baseDesc = $this->seo->cleanText($product->short_pitch ?: $product->description ?: $product->title, 115);
-        $metaDescription = "{$baseDesc} — بسعر {$priceFormatted} ج.م في متجر باندا مصر. الدفع عند الاستلام ومعاينة قبل الدفع، شحن لكل المحافظات وضمان 14 يوم.";
+        $baseDesc = $this->seo->cleanText($product->short_pitch ?: $product->description ?: $product->title, 70);
+        $metaDescription = "{$baseDesc} — {$priceFormatted} ج.م في باندا مصر. الدفع عند الاستلام ومعاينة قبل الدفع، شحن سريع وضمان 14 يوم.";
 
         $breadcrumbs = [['name' => 'الرئيسية', 'url' => '/']];
         if ($product->category) {

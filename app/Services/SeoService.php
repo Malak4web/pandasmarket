@@ -304,7 +304,16 @@ class SeoService
     public function shippingDetailsSchema(float $productPrice): array
     {
         $freeThreshold = $this->freeShippingThreshold();
-        $shippingValue = $productPrice >= $freeThreshold ? 0 : 65;
+        $baseShipping = 85.0;
+        try {
+            $minFee = Governorate::where('is_active', true)->min('shipping_fee');
+            if ($minFee !== null) {
+                $baseShipping = (float) $minFee;
+            }
+        } catch (\Throwable) {
+            $baseShipping = 85.0;
+        }
+        $shippingValue = $productPrice >= $freeThreshold ? 0 : $baseShipping;
 
         return [
             '@type' => 'OfferShippingDetails',
@@ -365,8 +374,8 @@ class SeoService
     {
         $entities = [];
         foreach ($faqs as $faq) {
-            $q = trim((string) ($faq['q'] ?? ''));
-            $a = trim((string) ($faq['a'] ?? ''));
+            $q = $this->cleanText((string) ($faq['q'] ?? ''), 300);
+            $a = $this->cleanText((string) ($faq['a'] ?? ''), 1200);
             if ($q === '' || $a === '') {
                 continue;
             }
@@ -417,7 +426,11 @@ class SeoService
     {
         $custom = collect($product->faqs ?? [])
             ->filter(fn ($f) => is_array($f) && ! empty($f['q']) && ! empty($f['a']))
-            ->map(fn ($f) => ['q' => trim((string) $f['q']), 'a' => trim((string) $f['a'])])
+            ->map(fn ($f) => [
+                'q' => $this->cleanMultilineText((string) $f['q']),
+                'a' => $this->cleanMultilineText((string) $f['a']),
+            ])
+            ->filter(fn ($f) => $f['q'] !== '' && $f['a'] !== '')
             ->values()
             ->all();
 
@@ -480,6 +493,7 @@ class SeoService
         $schema = [
             '@type' => 'Product',
             '@id' => $this->absoluteUrl('/p/'.$product->slug).'#product',
+            'url' => $this->absoluteUrl('/p/'.$product->slug),
             'name' => $product->title,
             'description' => $description,
             'image' => $images,
@@ -552,9 +566,20 @@ class SeoService
 
     public function cleanText(?string $text, int $limit = 160): string
     {
-        $plain = trim(preg_replace('/\s+/u', ' ', strip_tags((string) $text)) ?? '');
+        $plain = $this->cleanMultilineText($text);
+        $singleLine = trim(preg_replace('/\s+/u', ' ', $plain) ?? '');
 
-        return Str::limit($plain, $limit, '...');
+        return Str::limit($singleLine, $limit, '...');
+    }
+
+    public function cleanMultilineText(?string $text): string
+    {
+        $spaced = preg_replace('/<(?:br\s*\/?|\/p|\/div|\/li|\/h[1-6])>/iu', "\n", (string) $text);
+        $decoded = html_entity_decode(strip_tags((string) $spaced), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $linesNormalized = preg_replace('/[ \t]+/u', ' ', $decoded) ?? '';
+        $linesTrimmed = preg_replace('/ *\n */u', "\n", $linesNormalized) ?? '';
+
+        return trim(preg_replace('/\n{3,}/u', "\n\n", $linesTrimmed) ?? '');
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\Governorate;
 use App\Models\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -164,5 +165,39 @@ class SeoGeoAeoTest extends TestCase
         $this->get('/'.$key.'.txt')
             ->assertStatus(200)
             ->assertSee($key);
+    }
+
+    public function test_product_faqs_and_shipping_fee_are_clean_and_accurate(): void
+    {
+        Governorate::create([
+            'name' => 'القاهرة',
+            'shipping_fee' => 85,
+            'delivery_eta' => '2-3 أيام',
+            'is_active' => true,
+        ]);
+
+        [$category, $product] = $this->seedCatalog();
+        $product->update([
+            'faqs' => [
+                ['q' => 'تفاصيل <b>المنتج</b>؟', 'a' => '3 متر <br><br><strong>مقاوم للماء</strong>'],
+            ],
+        ]);
+
+        $response = $this->get('/p/'.$product->slug);
+
+        $response->assertStatus(200)
+            ->assertDontSee('<br>', false)
+            ->assertDontSee('&lt;br&gt;', false)
+            ->assertDontSee('&lt;strong&gt;', false)
+            ->assertDontSee('<b>', false)
+            ->assertSee('"value":85', false)
+            ->assertSee('3 متر مقاوم للماء', false);
+
+        $apiResponse = $this->getJson('/api/products/'.$product->slug);
+        $apiResponse->assertStatus(200);
+        $apiFaqAnswer = $apiResponse->json('product.faqs.0.a');
+        $this->assertStringNotContainsString('<br>', (string) $apiFaqAnswer);
+        $this->assertStringNotContainsString('<strong>', (string) $apiFaqAnswer);
+        $this->assertStringContainsString('مقاوم للماء', (string) $apiFaqAnswer);
     }
 }

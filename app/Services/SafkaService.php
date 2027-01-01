@@ -28,6 +28,7 @@ class SafkaService
     public function refreshSettings(): TaagerSetting
     {
         $this->settings = TaagerSetting::current()->fresh();
+
         return $this->settings;
     }
 
@@ -66,7 +67,7 @@ class SafkaService
 
     public function testConnection(): array
     {
-        if (!$this->hasCredentials()) {
+        if (! $this->hasCredentials()) {
             return ['ok' => false, 'message' => 'لم يتم إدخال مفتاح Safka Public API بعد.'];
         }
 
@@ -79,6 +80,7 @@ class SafkaService
                     'last_sync_status' => 'safka_connected',
                 ]);
                 $this->log('safka_test', 'success', "متصل بنجاح مع Safka Public API ({$count} محافظة متاحة)");
+
                 return [
                     'ok' => true,
                     'provinces_count' => $count,
@@ -86,11 +88,13 @@ class SafkaService
                 ];
             }
 
-            $err = 'HTTP ' . $res->status() . ': ' . Str::limit($res->body(), 250);
+            $err = 'HTTP '.$res->status().': '.Str::limit($res->body(), 250);
             $this->log('safka_test', 'error', 'فشل الاتصال بـ Safka Public API', null, null, $err);
-            return ['ok' => false, 'message' => 'رفض خادم صفقة الاتصال: ' . $err];
+
+            return ['ok' => false, 'message' => 'رفض خادم صفقة الاتصال: '.$err];
         } catch (Throwable $e) {
             $this->log('safka_test', 'error', 'خطأ شبكة مع Safka', null, null, $e->getMessage());
+
             return ['ok' => false, 'message' => $e->getMessage()];
         }
     }
@@ -100,16 +104,17 @@ class SafkaService
      */
     public function syncProvinces(): array
     {
-        if (!$this->hasCredentials()) {
+        if (! $this->hasCredentials()) {
             return ['ok' => false, 'message' => 'يرجى إدخال مفتاح Safka API أولاً.'];
         }
 
         try {
             $res = $this->client()->get('/price-list', ['page' => 1, 'size' => 100]);
-            if (!$res->successful()) {
-                $err = 'HTTP ' . $res->status() . ': ' . Str::limit($res->body(), 250);
+            if (! $res->successful()) {
+                $err = 'HTTP '.$res->status().': '.Str::limit($res->body(), 250);
                 $this->log('safka_sync_provinces', 'error', 'فشل سحب المحافظات من صفقة', null, null, $err);
-                return ['ok' => false, 'message' => 'فشل سحب المحافظات: ' . $err];
+
+                return ['ok' => false, 'message' => 'فشل سحب المحافظات: '.$err];
             }
 
             $rows = (array) ($res->json('data') ?? []);
@@ -117,7 +122,7 @@ class SafkaService
             $activeNames = [];
 
             foreach ($rows as $row) {
-                if (array_key_exists('is_active', $row) && !$row['is_active']) {
+                if (array_key_exists('is_active', $row) && ! $row['is_active']) {
                     continue;
                 }
                 $safkaId = trim((string) ($row['_id'] ?? ''));
@@ -128,7 +133,7 @@ class SafkaService
 
                 $fee = (float) ($row['price'] ?? 95);
                 $cities = is_array($row['cities'] ?? null) ? $row['cities'] : [];
-                $firstCityId = !empty($cities[0]['id']) ? (string) $cities[0]['id'] : null;
+                $firstCityId = ! empty($cities[0]['id']) ? (string) $cities[0]['id'] : null;
 
                 Governorate::where('taager_province_id', $safkaId)
                     ->where('name', '!=', $name)
@@ -153,9 +158,11 @@ class SafkaService
             }
 
             $this->log('safka_sync_provinces', 'success', "تمت مزامنة {$synced} محافظة مصرية من صفقة ✅");
+
             return ['ok' => true, 'synced' => $synced, 'message' => "تمت مزامنة {$synced} محافظة من صفقة بنجاح ✅"];
         } catch (Throwable $e) {
             $this->log('safka_sync_provinces', 'error', 'استثناء أثناء مزامنة المحافظات من صفقة', null, null, $e->getMessage());
+
             return ['ok' => false, 'message' => $e->getMessage()];
         }
     }
@@ -201,6 +208,7 @@ class SafkaService
         }
 
         Category::whereNotIn('id', $activeIds)->update(['is_active' => false]);
+
         return $map;
     }
 
@@ -215,6 +223,7 @@ class SafkaService
                     return true;
                 }
             }
+
             return false;
         };
 
@@ -301,10 +310,11 @@ class SafkaService
             'تسخين الأكواب', 'الشواء', 'الرحلات المحمولة', 'شواية التخييم', 'منظم الأكسسورات', 'منظم الحوض', 'شريط ديكوريشن', 'معالج السلك',
         ];
         $carElectronics = ['شاحن سيارة', 'شاحن باور كار', 'داش كام', 'كشف أعطال', 'حامل موبايل', 'حامل وماسك موبايل', 'مرآة المكياج للسيارة بإضاءة'];
-        if ($has($t, $homeTitle) && !$has($t, $carElectronics)) {
-            if ($has($t, ['موبايل', 'كاميرا', 'شاحن', 'باور بانك', 'لابتوب', 'تابلت', 'سماعة', 'مايك', 'ميكروفون', 'كيبورد', 'بلوتوث', 'واي فاي', 'wifi', 'طابعة']) && !$has($t, ['سماعة دش'])) {
+        if ($has($t, $homeTitle) && ! $has($t, $carElectronics)) {
+            if ($has($t, ['موبايل', 'كاميرا', 'شاحن', 'باور بانك', 'لابتوب', 'تابلت', 'سماعة', 'مايك', 'ميكروفون', 'كيبورد', 'بلوتوث', 'واي فاي', 'wifi', 'طابعة']) && ! $has($t, ['سماعة دش'])) {
                 return $catMap['electronics'];
             }
+
             return $catMap['home'];
         }
 
@@ -347,14 +357,14 @@ class SafkaService
      */
     public function syncFullCatalog(): array
     {
-        if (!$this->hasCredentials()) {
+        if (! $this->hasCredentials()) {
             return ['ok' => false, 'message' => 'يرجى إدخال مفتاح Safka API أولاً.'];
         }
 
         @set_time_limit(0);
 
         $provRes = $this->syncProvinces();
-        if (!($provRes['ok'] ?? false)) {
+        if (! ($provRes['ok'] ?? false)) {
             return $provRes;
         }
 
@@ -371,8 +381,8 @@ class SafkaService
                     'size' => $size,
                 ]);
 
-                if (!$res->successful()) {
-                    $err = 'HTTP ' . $res->status() . ': ' . Str::limit($res->body(), 250);
+                if (! $res->successful()) {
+                    $err = 'HTTP '.$res->status().': '.Str::limit($res->body(), 250);
                     $this->log('safka_sync_catalog', 'error', "فشل سحب صفحة {$page} من صفقة", null, null, $err);
                     break;
                 }
@@ -419,10 +429,11 @@ class SafkaService
                 'active_products' => $activeCount,
                 'provinces_synced' => $provRes['synced'] ?? 0,
                 'deactivated_old' => $deactivated,
-                'message' => "تمت المزامنة الشاملة مع صفقة بنجاح ✅ ({$activeCount} منتج متاح و " . ($provRes['synced'] ?? 0) . " محافظة)",
+                'message' => "تمت المزامنة الشاملة مع صفقة بنجاح ✅ ({$activeCount} منتج متاح و ".($provRes['synced'] ?? 0).' محافظة)',
             ];
         } catch (Throwable $e) {
             $this->log('safka_sync_catalog', 'error', 'استثناء أثناء مزامنة منتجات صفقة', null, null, $e->getMessage());
+
             return ['ok' => false, 'message' => $e->getMessage()];
         }
     }
@@ -432,22 +443,23 @@ class SafkaService
      */
     public function refreshProduct(Product $product): Product
     {
-        if (!$product->taager_product_id || !$this->hasCredentials()) {
+        if (! $product->taager_product_id || ! $this->hasCredentials()) {
             return $product;
         }
 
         try {
-            $res = $this->client()->get('/product/' . $product->taager_product_id);
-            if (!$res->successful()) {
+            $res = $this->client()->get('/product/'.$product->taager_product_id);
+            if (! $res->successful()) {
                 return $product;
             }
             $raw = $res->json('product') ?? $res->json('data') ?? null;
-            if (!is_array($raw) || empty($raw['_id'])) {
+            if (! is_array($raw) || empty($raw['_id'])) {
                 return $product;
             }
 
             $catMap = $this->ensureStoreCategories();
             $updated = $this->upsertFromSafkaProduct($raw, $catMap, $product);
+
             return $updated ? $updated->fresh('category') : $product;
         } catch (Throwable) {
             return $product;
@@ -458,7 +470,7 @@ class SafkaService
     {
         $safkaId = trim((string) ($raw['_id'] ?? ''));
         $title = trim((string) ($raw['name'] ?? ''));
-        $barcode = trim((string) ($raw['barcode'] ?? ('SK-' . substr($safkaId, -6))));
+        $barcode = trim((string) ($raw['barcode'] ?? ('SK-'.substr($safkaId, -6))));
         if ($safkaId === '' || $title === '') {
             return null;
         }
@@ -516,7 +528,7 @@ class SafkaService
 
         // Images
         $images = [];
-        if (!empty($raw['image'])) {
+        if (! empty($raw['image'])) {
             $images[] = $this->normalizeImageUrl((string) $raw['image']);
         }
         foreach ((array) ($raw['images'] ?? []) as $img) {
@@ -528,18 +540,18 @@ class SafkaService
         $primaryImg = $images[0] ?? 'https://safka.fra1.cdn.digitaloceanspaces.com/media/products/placeholder.jpg';
 
         // Description & FAQs (preserve spaces/newlines across HTML block tags)
-        $rawHtmlDesc = (string) ($raw['description'] ?? '');
-        $spacedDesc = preg_replace('/<(?:br\s*\/?|\/p|\/div|\/li|\/h[1-6])>/i', "\n", $rawHtmlDesc);
-        $descPlain = trim(html_entity_decode(strip_tags((string) $spacedDesc), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-        $descPlain = preg_replace("/[ \t]+/", ' ', $descPlain);
-        $descPlain = preg_replace("/\n{3,}/", "\n\n", $descPlain);
-        $desc = $descPlain !== '' ? $descPlain : ($title . "\n\nمنتج أصلي متوفر بشحن سريع لجميع محافظات مصر والدفع عند الاستلام مع المعاينة.");
+        $descPlain = $this->cleanHtmlText((string) ($raw['description'] ?? ''));
+        $desc = $descPlain !== '' ? $descPlain : ($title."\n\nمنتج أصلي متوفر بشحن سريع لجميع محافظات مصر والدفع عند الاستلام مع المعاينة.");
         $shortPitch = Str::limit(preg_replace('/\s+/', ' ', $desc), 185);
 
         $faqs = [];
         foreach ((array) ($raw['faqs'] ?? []) as $fq) {
-            if (!empty($fq['question']) && !empty($fq['answer']) && ($fq['is_active'] ?? true)) {
-                $faqs[] = ['q' => trim((string) $fq['question']), 'a' => trim((string) $fq['answer'])];
+            if (! empty($fq['question']) && ! empty($fq['answer']) && ($fq['is_active'] ?? true)) {
+                $q = $this->cleanHtmlText((string) $fq['question']);
+                $a = $this->cleanHtmlText((string) $fq['answer']);
+                if ($q !== '' && $a !== '') {
+                    $faqs[] = ['q' => $q, 'a' => $a];
+                }
             }
         }
         if (empty($faqs)) {
@@ -583,6 +595,7 @@ class SafkaService
                 $payload['bundle_offers'] = $this->buildBundles($payload['selling_price'], $wholesale);
             }
             $existing->update($payload);
+
             return $existing;
         }
 
@@ -590,7 +603,7 @@ class SafkaService
         $payload['reviews'] = $this->defaultReviews();
         $payload['confirmation_rate'] = 98;
         $payload['badge'] = $totalStock <= 25 ? 'كمية محدودة 🔥' : 'متاح الآن ⚡';
-        $payload['is_featured'] = $totalStock >= 50 && !self::isNicheOrSensitiveTitle($title);
+        $payload['is_featured'] = $totalStock >= 50 && ! self::isNicheOrSensitiveTitle($title);
 
         return Product::create($payload);
     }
@@ -602,11 +615,12 @@ class SafkaService
     {
         $order->loadMissing(['items.product', 'governorate']);
 
-        if (!$this->hasCredentials()) {
+        if (! $this->hasCredentials()) {
             $order->update([
                 'taager_sync_status' => 'local_only',
                 'taager_status' => 'بانتظار إدخال مفتاح Safka API',
             ]);
+
             return ['ok' => false, 'message' => 'مفتاح Safka API غير مضاف بعد.'];
         }
 
@@ -625,6 +639,7 @@ class SafkaService
             $err = "المحافظة ({$order->governorate_name}) غير مربوطة بمعرف صفقة.";
             $order->update(['taager_sync_status' => 'failed', 'taager_response' => ['error' => $err]]);
             $this->log('safka_push_order', 'error', "فشل إرسال الطلب {$order->order_number} لصفقة", null, null, $err);
+
             return ['ok' => false, 'message' => $err];
         }
 
@@ -633,10 +648,11 @@ class SafkaService
 
         foreach ($order->items as $item) {
             $product = $item->product;
-            if (!$product || !$product->taager_product_id) {
+            if (! $product || ! $product->taager_product_id) {
                 $err = "المنتج ({$item->title}) غير مربوط بصفقة.";
                 $order->update(['taager_sync_status' => 'failed', 'taager_response' => ['error' => $err]]);
                 $this->log('safka_push_order', 'error', "فشل إرسال الطلب {$order->order_number} لصفقة", null, null, $err);
+
                 return ['ok' => false, 'message' => $err];
             }
 
@@ -650,6 +666,7 @@ class SafkaService
                 $err = "لا يوجد مقاس/خاصية متاحة للمنتج ({$item->title}) في صفقة.";
                 $order->update(['taager_sync_status' => 'failed', 'taager_response' => ['error' => $err]]);
                 $this->log('safka_push_order', 'error', "فشل إرسال الطلب {$order->order_number} لصفقة", null, null, $err);
+
                 return ['ok' => false, 'message' => $err];
             }
 
@@ -671,13 +688,13 @@ class SafkaService
             'client_name' => $order->customer_name,
             'client_phone1' => $this->normalizeEgyptPhone($order->customer_phone),
             'client_phone2' => $order->customer_alt_phone ? $this->normalizeEgyptPhone($order->customer_alt_phone) : '',
-            'client_address' => trim(($order->city_zone ? $order->city_zone . ' - ' : '') . $order->address),
+            'client_address' => trim(($order->city_zone ? $order->city_zone.' - ' : '').$order->address),
             'shipping_governorate' => $shippingGovId,
             'page_name' => 'Panda Store',
             'page_id' => null,
             'commission' => $commission,
             'total' => round((float) $order->total, 2),
-            'note' => trim(($order->notes ? $order->notes . ' | ' : '') . 'Panda Order: ' . $order->order_number),
+            'note' => trim(($order->notes ? $order->notes.' | ' : '').'Panda Order: '.$order->order_number),
         ];
         if ($cityId !== '') {
             $payload['city'] = $cityId;
@@ -688,7 +705,7 @@ class SafkaService
 
             if ($res->successful() && ($res->json('success') !== false)) {
                 $data = (array) ($res->json('data') ?? []);
-                $serial = (string) ($data['serial_number'] ?? $data['_id'] ?? ('SK-' . $order->id));
+                $serial = (string) ($data['serial_number'] ?? $data['_id'] ?? ('SK-'.$order->id));
                 $safkaStatus = (string) ($data['status'] ?? 'pending');
 
                 $order->update([
@@ -707,18 +724,19 @@ class SafkaService
                 ];
             }
 
-            $err = 'HTTP ' . $res->status() . ': ' . Str::limit($res->body(), 350);
+            $err = 'HTTP '.$res->status().': '.Str::limit($res->body(), 350);
             $order->update([
                 'taager_sync_status' => $order->taager_order_id ? 'synced' : 'failed',
                 'taager_response' => ['http_status' => $res->status(), 'body' => $res->json() ?? $res->body()],
             ]);
             $this->log('safka_push_order', 'error', "فشل إرسال الطلب {$order->order_number} لصفقة", ['order_number' => $order->order_number, 'payload' => $payload], null, $err);
 
-            return ['ok' => false, 'message' => 'فشل إرسال الطلب لصفقة: ' . $err];
+            return ['ok' => false, 'message' => 'فشل إرسال الطلب لصفقة: '.$err];
         } catch (Throwable $e) {
             $order->update(['taager_sync_status' => 'failed', 'taager_response' => ['error' => $e->getMessage()]]);
             $this->log('safka_push_order', 'error', "خطأ شبكة أثناء إرسال الطلب {$order->order_number} لصفقة", null, null, $e->getMessage());
-            return ['ok' => false, 'message' => 'خطأ في الاتصال بصفقة: ' . $e->getMessage()];
+
+            return ['ok' => false, 'message' => 'خطأ في الاتصال بصفقة: '.$e->getMessage()];
         }
     }
 
@@ -739,15 +757,16 @@ class SafkaService
         if ($serial !== '') {
             $order = Order::where('taager_order_id', $serial)->first();
         }
-        if (!$order && $safkaId !== '') {
+        if (! $order && $safkaId !== '') {
             $order = Order::where('taager_order_id', $safkaId)->first();
         }
-        if (!$order && $phone !== '') {
+        if (! $order && $phone !== '') {
             $order = Order::where('customer_phone', $this->normalizeEgyptPhone($phone))->orderByDesc('id')->first();
         }
 
-        if (!$order) {
+        if (! $order) {
             $this->log('safka_webhook_order', 'info', "Webhook من صفقة لطلب غير مسجل محلياً ({$serial})", $payload);
+
             return ['ok' => true, 'matched' => false];
         }
 
@@ -762,6 +781,7 @@ class SafkaService
         ]);
 
         $this->log('safka_webhook_order', 'success', "تحديث تلقائي من صفقة للطلب {$order->order_number}: {$displayStatus}");
+
         return ['ok' => true, 'matched' => true, 'order_number' => $order->order_number, 'status' => $mapped];
     }
 
@@ -776,11 +796,12 @@ class SafkaService
         }
 
         $product = $this->upsertFromSafkaProduct($raw);
-        if (!$product) {
+        if (! $product) {
             return ['ok' => false, 'message' => 'Could not import product'];
         }
 
         $this->log('safka_webhook_product', 'success', "تم استقبال/تحديث المنتج ({$product->title}) مباشرة من صفقة ✅");
+
         return ['ok' => true, 'product_id' => $product->id, 'slug' => $product->slug];
     }
 
@@ -789,7 +810,7 @@ class SafkaService
      */
     public static function explainOrderSyncIssue(Order $order): ?array
     {
-        if ($order->taager_sync_status === 'synced' && !empty($order->taager_order_id)) {
+        if ($order->taager_sync_status === 'synced' && ! empty($order->taager_order_id)) {
             return null;
         }
 
@@ -799,7 +820,7 @@ class SafkaService
 
         $msg = '';
         if (is_array($body)) {
-            if (!empty($body['errors'][0]['msg'])) {
+            if (! empty($body['errors'][0]['msg'])) {
                 $msg = (string) $body['errors'][0]['msg'];
             } else {
                 $msg = (string) ($body['msg'] ?? $body['message'] ?? $body['error'] ?? '');
@@ -837,7 +858,7 @@ class SafkaService
 
         return [
             'code' => 'safka_error',
-            'title' => 'لم يتم قبول الطلب في صفقة' . ($httpStatus ? " (HTTP {$httpStatus})" : ''),
+            'title' => 'لم يتم قبول الطلب في صفقة'.($httpStatus ? " (HTTP {$httpStatus})" : ''),
             'detail' => $msg ?: 'حدث خطأ أثناء الإرسال لصفقة.',
             'action' => 'راجع السبب أو اضغط "🚀 إرسال لصفقة" لإعادة المحاولة.',
         ];
@@ -848,21 +869,22 @@ class SafkaService
         $variants = is_array($product->variants) ? $product->variants : [];
         if ($variantLabel) {
             foreach ($variants as $v) {
-                if (($v['label'] ?? '') === $variantLabel && !empty($v['legacy_id']) && ($v['in_stock'] ?? true)) {
+                if (($v['label'] ?? '') === $variantLabel && ! empty($v['legacy_id']) && ($v['in_stock'] ?? true)) {
                     return (string) $v['legacy_id'];
                 }
             }
         }
         foreach ($variants as $v) {
-            if (!empty($v['legacy_id']) && ($v['in_stock'] ?? true)) {
+            if (! empty($v['legacy_id']) && ($v['in_stock'] ?? true)) {
                 return (string) $v['legacy_id'];
             }
         }
         foreach ($variants as $v) {
-            if (!empty($v['legacy_id'])) {
+            if (! empty($v['legacy_id'])) {
                 return (string) $v['legacy_id'];
             }
         }
+
         return '';
     }
 
@@ -903,15 +925,17 @@ class SafkaService
         if (str_starts_with($u, 'http://') || str_starts_with($u, 'https://')) {
             return $u;
         }
-        return 'https://safka.fra1.cdn.digitaloceanspaces.com/' . ltrim($u, '/');
+
+        return 'https://safka.fra1.cdn.digitaloceanspaces.com/'.ltrim($u, '/');
     }
 
     protected function normalizeEgyptPhone(string $phone): string
     {
         $digits = preg_replace('/\D+/', '', $phone);
         if (str_starts_with($digits, '20') && strlen($digits) === 12) {
-            return '0' . substr($digits, 2);
+            return '0'.substr($digits, 2);
         }
+
         return $digits;
     }
 
@@ -990,6 +1014,7 @@ class SafkaService
                 'ضمان استبدال واسترجاع خلال 14 يوم بدون تعقيد',
             ];
         }
+
         return $picked;
     }
 
@@ -1023,9 +1048,13 @@ class SafkaService
 
         foreach ($without as $i => $p) {
             $b = $ids[$i % $n];
-            if ($b === $p->id) $b = $ids[($i + 1) % $n];
+            if ($b === $p->id) {
+                $b = $ids[($i + 1) % $n];
+            }
             $u = $ids[($i + 2) % $n];
-            if ($u === $p->id) $u = $ids[($i + 3) % $n];
+            if ($u === $p->id) {
+                $u = $ids[($i + 3) % $n];
+            }
 
             ProductCrossSell::firstOrCreate(
                 ['product_id' => $p->id, 'cross_sell_product_id' => $b, 'type' => 'bump'],
@@ -1058,6 +1087,7 @@ class SafkaService
                 return true;
             }
         }
+
         return false;
     }
 
@@ -1102,14 +1132,22 @@ class SafkaService
         return $score;
     }
 
+    protected function cleanHtmlText(string $html): string
+    {
+        return app(SeoService::class)->cleanMultilineText($html);
+    }
+
     protected function uniqueProductSlug(string $title, string $safkaId): string
     {
         $base = Str::slug($title);
-        if ($base === '') $base = 'product';
-        $slug = Str::limit($base, 75, '') . '-' . substr($safkaId, -6);
-        if (Product::where('slug', $slug)->exists()) {
-            $slug .= '-' . strtolower(Str::random(4));
+        if ($base === '') {
+            $base = 'product';
         }
+        $slug = Str::limit($base, 75, '').'-'.substr($safkaId, -6);
+        if (Product::where('slug', $slug)->exists()) {
+            $slug .= '-'.strtolower(Str::random(4));
+        }
+
         return $slug;
     }
 }

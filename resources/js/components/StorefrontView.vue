@@ -583,6 +583,9 @@ function selectTopCategory(slug) {
         title: cat
             ? `تسوق ${cat.name} أونلاين في مصر — الدفع عند الاستلام | باندا`
             : 'باندا مصر | PANDA — تسوق أونلاين الدفع عند الاستلام ومعاينة قبل الدفع',
+        description: cat
+            ? `اكتشف ${cat.products_count || ''} منتج في قسم ${cat.name} على متجر باندا مصر مع الدفع عند الاستلام والمعاينة قبل الدفع.`
+            : 'متجر باندا مصر الإلكتروني — تسوق أونلاين بالدفع عند الاستلام ومعاينة كاملة قبل الدفع وشحن سريع لجميع محافظات مصر.',
         path: targetPath,
     });
     resetAndFetch();
@@ -599,6 +602,7 @@ function selectSubCategory(slug) {
     if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath);
     }
+    updatePageMeta({ path: targetPath });
     resetAndFetch();
 }
 
@@ -614,6 +618,13 @@ function resetFilters() {
     store.selectedCategory = '';
     store.searchQuery = '';
     sortBy.value = 'featured';
+    if (window.location.pathname !== '/') {
+        window.history.pushState({}, '', '/');
+    }
+    updatePageMeta({
+        title: 'باندا مصر | PANDA — تسوق أونلاين الدفع عند الاستلام ومعاينة قبل الدفع',
+        path: '/',
+    });
     resetAndFetch();
 }
 

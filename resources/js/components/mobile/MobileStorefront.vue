@@ -267,7 +267,7 @@
 
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue';
-import { store, navigate, notify, addToCart, toggleWishlist, apiRequest, formatEGP, getDisplayVariants } from '../../store';
+import { store, navigate, notify, addToCart, toggleWishlist, apiRequest, formatEGP, getDisplayVariants, updatePageMeta } from '../../store';
 
 const products = ref([]);
 const loading = ref(false);
@@ -382,6 +382,17 @@ function handleSlideTap(slide) {
 
 function pickCategory(slug) {
     store.selectedCategory = slug;
+    const targetPath = slug ? `/category/${encodeURIComponent(slug)}` : '/';
+    if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+    }
+    const cat = store.categories.find(c => c.slug === slug);
+    updatePageMeta({
+        title: cat
+            ? `تسوق ${cat.name} أونلاين في مصر — الدفع عند الاستلام | باندا`
+            : 'باندا مصر | PANDA — تسوق أونلاين الدفع عند الاستلام ومعاينة قبل الدفع',
+        path: targetPath,
+    });
     scrollToCatalog();
 }
 
@@ -398,6 +409,13 @@ function resetAll() {
     store.selectedCategory = '';
     store.searchQuery = '';
     sortBy.value = 'featured';
+    if (window.location.pathname !== '/') {
+        window.history.pushState({}, '', '/');
+    }
+    updatePageMeta({
+        title: 'باندا مصر | PANDA — تسوق أونلاين الدفع عند الاستلام ومعاينة قبل الدفع',
+        path: '/',
+    });
     resetAndFetch();
 }
 

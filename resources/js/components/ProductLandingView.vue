@@ -333,7 +333,7 @@
                 <h2 style="font-size:20px; font-weight:900; margin-bottom:14px;">❓ الأسئلة الشائعة</h2>
                 <div v-for="(f, idx) in product.faqs" :key="idx" style="border-bottom:1px solid var(--border); padding:12px 0;">
                     <div style="font-weight:800; font-size:15px; margin-bottom:4px;">{{ f.q }}</div>
-                    <div style="font-size:14px; color:var(--muted);">{{ f.a }}</div>
+                    <div style="font-size:14px; color:var(--muted); white-space:pre-line; line-height:1.7;">{{ f.a }}</div>
                 </div>
             </section>
 

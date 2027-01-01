@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Http;
 
 class SeoIndexNowCommand extends Command
 {
-    protected $signature = 'seo:indexnow {--limit=200 : Max product URLs to submit} {--dry-run : Show payload without sending}';
+    protected $signature = 'seo:indexnow {--limit=600 : Max product URLs to submit} {--from-sitemap : Fetch URLs from live XML sitemaps instead of local DB} {--dry-run : Show payload without sending}';
 
     protected $description = 'Submit key Panda Market URLs to IndexNow (Bing, ChatGPT Search, Yandex, Seznam, Naver)';
 
@@ -19,33 +19,24 @@ class SeoIndexNowCommand extends Command
         $baseUrl = $seo->baseUrl();
         $host = (string) parse_url($baseUrl, PHP_URL_HOST);
         $key = (string) config('seo.indexnow_key');
-
-        $urls = [
-            $seo->absoluteUrl('/'),
-            $seo->absoluteUrl('/faq'),
-            $seo->absoluteUrl('/about'),
-            $seo->absoluteUrl('/shipping'),
-            $seo->absoluteUrl('/returns'),
-            $seo->absoluteUrl('/contact'),
-            $seo->absoluteUrl('/privacy'),
-            $seo->absoluteUrl('/track'),
-        ];
-
-        $categories = Category::where('is_active', true)->pluck('slug');
-        foreach ($categories as $slug) {
-            $urls[] = $seo->absoluteUrl('/category/'.$slug);
-        }
-
         $limit = max(1, (int) $this->option('limit'));
-        $products = Product::where('is_active', true)
-            ->orderByDesc('updated_at')
-            ->limit($limit)
-            ->pluck('slug');
-        foreach ($products as $slug) {
-            $urls[] = $seo->absoluteUrl('/p/'.$slug);
+
+        $urls = $this->option('from-sitemap')
+            ? $this->collectFromSitemaps($baseUrl, $limit)
+            : $this->collectFromDatabase($seo, $limit);
+
+        if (empty($urls) && ! $this->option('from-sitemap')) {
+            $this->warn('Local database empty or unavailable — falling back to live XML sitemaps.');
+            $urls = $this->collectFromSitemaps($baseUrl, $limit);
         }
 
         $urls = array_values(array_unique($urls));
+
+        if (empty($urls)) {
+            $this->error('No URLs found to submit to IndexNow.');
+
+            return self::FAILURE;
+        }
 
         $payload = [
             'host' => $host,
@@ -74,5 +65,76 @@ class SeoIndexNowCommand extends Command
         $this->error('IndexNow failed (HTTP '.$response->status().'): '.$response->body());
 
         return self::FAILURE;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function collectFromDatabase(SeoService $seo, int $limit): array
+    {
+        try {
+            $urls = [
+                $seo->absoluteUrl('/'),
+                $seo->absoluteUrl('/faq'),
+                $seo->absoluteUrl('/about'),
+                $seo->absoluteUrl('/shipping'),
+                $seo->absoluteUrl('/returns'),
+                $seo->absoluteUrl('/contact'),
+                $seo->absoluteUrl('/privacy'),
+                $seo->absoluteUrl('/track'),
+            ];
+
+            $categories = Category::where('is_active', true)->pluck('slug');
+            foreach ($categories as $slug) {
+                $urls[] = $seo->absoluteUrl('/category/'.$slug);
+            }
+
+            $products = Product::where('is_active', true)
+                ->orderByDesc('updated_at')
+                ->limit($limit)
+                ->pluck('slug');
+            foreach ($products as $slug) {
+                $urls[] = $seo->absoluteUrl('/p/'.$slug);
+            }
+
+            return $products->isEmpty() && $categories->isEmpty() ? [] : $urls;
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function collectFromSitemaps(string $baseUrl, int $limit): array
+    {
+        $urls = [];
+        foreach (['/sitemap-pages.xml', '/sitemap-categories.xml'] as $path) {
+            $urls = array_merge($urls, $this->extractSitemapLocs($baseUrl.$path));
+        }
+
+        $productUrls = array_slice($this->extractSitemapLocs($baseUrl.'/sitemap-products.xml'), 0, $limit);
+
+        return array_merge($urls, $productUrls);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function extractSitemapLocs(string $sitemapUrl): array
+    {
+        try {
+            $body = Http::timeout(20)->get($sitemapUrl)->body();
+            if (preg_match_all('#<loc>(.*?)</loc>#', $body, $matches)) {
+                return array_map(
+                    fn ($u) => html_entity_decode(trim($u), ENT_XML1 | ENT_QUOTES, 'UTF-8'),
+                    $matches[1]
+                );
+            }
+        } catch (\Throwable) {
+            return [];
+        }
+
+        return [];
     }
 }

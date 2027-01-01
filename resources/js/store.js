@@ -79,7 +79,13 @@ export function parseRoute(pathname) {
 
 export function updatePageMeta({ title, description, path } = {}) {
     if (typeof document === 'undefined') return;
-    if (title) document.title = title;
+    if (title) {
+        document.title = title;
+        const ogTitle = document.querySelector('meta[property="og:title"]');
+        if (ogTitle) ogTitle.setAttribute('content', title);
+        const twTitle = document.querySelector('meta[name="twitter:title"]');
+        if (twTitle) twTitle.setAttribute('content', title);
+    }
     if (description) {
         let meta = document.querySelector('meta[name="description"]');
         if (!meta) {
@@ -88,12 +94,20 @@ export function updatePageMeta({ title, description, path } = {}) {
             document.head.appendChild(meta);
         }
         meta.setAttribute('content', description);
+        const ogDesc = document.querySelector('meta[property="og:description"]');
+        if (ogDesc) ogDesc.setAttribute('content', description);
+        const twDesc = document.querySelector('meta[name="twitter:description"]');
+        if (twDesc) twDesc.setAttribute('content', description);
     }
     if (path) {
+        const absolute = `${window.location.origin}${path}`;
         const canonical = document.querySelector('link[rel="canonical"]');
-        if (canonical) {
-            canonical.setAttribute('href', `${window.location.origin}${path}`);
-        }
+        if (canonical) canonical.setAttribute('href', absolute);
+        const ogUrl = document.querySelector('meta[property="og:url"]');
+        if (ogUrl) ogUrl.setAttribute('content', absolute);
+        document.querySelectorAll('link[rel="alternate"][hreflang]').forEach((el) => {
+            el.setAttribute('href', absolute);
+        });
     }
 }
 

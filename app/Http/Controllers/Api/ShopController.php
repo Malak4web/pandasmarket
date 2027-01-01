@@ -9,6 +9,7 @@ use App\Models\Governorate;
 use App\Models\Product;
 use App\Models\TaagerSetting;
 use App\Services\SafkaService;
+use App\Services\SeoService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -38,6 +39,7 @@ class ShopController extends Controller
             foreach ($byParent->get($catId, collect()) as $child) {
                 $sum += $calcTotal($child->id);
             }
+
             return $sum;
         };
 
@@ -88,7 +90,7 @@ class ShopController extends Controller
             ->orderByDesc('id')
             ->limit(120)
             ->get()
-            ->filter(fn (Product $p) => !SafkaService::isNicheOrSensitiveTitle((string) $p->title))
+            ->filter(fn (Product $p) => ! SafkaService::isNicheOrSensitiveTitle((string) $p->title))
             ->values();
 
         $ranked = $candidates
@@ -116,7 +118,7 @@ class ShopController extends Controller
         if ($weeklyPicks->count() < 6) {
             $pickedIds = $weeklyPicks->pluck('id')->all();
             foreach ($weeklyPool as $p) {
-                if (!in_array($p->id, $pickedIds, true)) {
+                if (! in_array($p->id, $pickedIds, true)) {
                     $weeklyPicks->push($p);
                     if ($weeklyPicks->count() >= 6) {
                         break;
@@ -154,7 +156,7 @@ class ShopController extends Controller
                 $ids = [$cat->id];
                 $level1 = Category::where('parent_id', $cat->id)->pluck('id')->all();
                 $ids = array_merge($ids, $level1);
-                if (!empty($level1)) {
+                if (! empty($level1)) {
                     $level2 = Category::whereIn('parent_id', $level1)->pluck('id')->all();
                     $ids = array_merge($ids, $level2);
                 }
@@ -201,15 +203,15 @@ class ShopController extends Controller
         ])->where('slug', $slug)->where('is_active', true)->first();
 
         $redirectedFrom = null;
-        if (!$product) {
+        if (! $product) {
             $product = $this->resolveReplacementProduct($slug);
-            if (!$product) {
+            if (! $product) {
                 abort(404, 'المنتج غير متاح حالياً.');
             }
             $redirectedFrom = $slug;
         }
 
-        if ($product->taager_product_id && $safka->hasCredentials() && (!$product->synced_at || $product->synced_at->lt(now()->subMinutes(30)))) {
+        if ($product->taager_product_id && $safka->hasCredentials() && (! $product->synced_at || $product->synced_at->lt(now()->subMinutes(30)))) {
             $product = $safka->refreshProduct($product);
             $product->load(['category:id,name,slug,icon', 'crossSellLinks.crossSellProduct.category:id,name,slug,icon']);
         }
@@ -219,7 +221,7 @@ class ShopController extends Controller
         $crossSellLinks = $product->crossSellLinks->where('type', 'cross_sell')->values();
 
         $formatOffer = function ($link) {
-            if (!$link || !$link->crossSellProduct || !$link->crossSellProduct->is_active) {
+            if (! $link || ! $link->crossSellProduct || ! $link->crossSellProduct->is_active) {
                 return null;
             }
             $target = $link->crossSellProduct;
@@ -283,6 +285,11 @@ class ShopController extends Controller
                 });
         }
 
+        $seo = app(SeoService::class);
+        if (! empty($product->faqs)) {
+            $product->setAttribute('faqs', $seo->productFaqs($product));
+        }
+
         return response()->json([
             'product' => $product,
             'redirected_from' => $redirectedFrom,
@@ -302,7 +309,7 @@ class ShopController extends Controller
 
         if ($inactive && $inactive->title) {
             $words = preg_split('/[\s\-_\/|]+/u', mb_strtolower($inactive->title));
-            $keywords = array_values(array_filter($words, fn ($w) => mb_strlen($w) >= 3 && !in_array($w, ['عرض', 'طقم', 'قطع', 'قطعة', 'ثلاث', 'جديد', 'اصلي', 'أصلي'], true)));
+            $keywords = array_values(array_filter($words, fn ($w) => mb_strlen($w) >= 3 && ! in_array($w, ['عرض', 'طقم', 'قطع', 'قطعة', 'ثلاث', 'جديد', 'اصلي', 'أصلي'], true)));
         }
 
         $slugLower = mb_strtolower($slug);
@@ -359,7 +366,7 @@ class ShopController extends Controller
 
         $items = Product::with('category:id,name,slug,icon')
             ->where('is_active', true)
-            ->when(!empty($exclude), fn ($q) => $q->whereNotIn('id', $exclude))
+            ->when(! empty($exclude), fn ($q) => $q->whereNotIn('id', $exclude))
             ->orderByDesc('is_featured')
             ->limit(4)
             ->get()
@@ -395,7 +402,7 @@ class ShopController extends Controller
         $subtotal = (float) $request->input('subtotal', 0);
 
         $coupon = Coupon::where('code', $code)->where('is_active', true)->first();
-        if (!$coupon) {
+        if (! $coupon) {
             return response()->json(['ok' => false, 'message' => 'كود الخصم غير صحيح أو منتهي الصلاحية.'], 422);
         }
         if ($coupon->max_uses && $coupon->uses >= $coupon->max_uses) {
